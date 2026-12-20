@@ -9,16 +9,8 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Self, String> {
-        // try to find the user home directory to set a default path.
-        // check "USERPROFILE" for windows and "HOME" for macOS/linux.
-        let home = env::var_os("USERPROFILE").or_else(|| env::var_os("HOME"));
-
-        let default_cards_dir = home.map(PathBuf::from).map_or_else(
-            || PathBuf::from("assets/cards"),
-            |p| p.join("Documents").join("kizunari").join("cards"), // seth's
-        );
-
-        let cards_dir = env::var("CARDS_DIR").map_or_else(|_| default_cards_dir, PathBuf::from);
+        let cards_dir =
+            env::var("CARDS_DIR").map_or_else(|_| PathBuf::from("assets/cards"), PathBuf::from);
 
         let port = match env::var("PORT") {
             Ok(s) => s.parse().map_err(|_| "PORT is not a valid u16 port number".to_string())?,
