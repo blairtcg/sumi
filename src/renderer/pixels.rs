@@ -4,27 +4,27 @@ pub const CARD_WIDTH: u32 = 725;
 pub const CARD_HEIGHT: u32 = 1040;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Point<T> {
-    pub x: T,
-    pub y: T,
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
 }
 
-impl<T> Point<T> {
+impl Point {
     #[inline]
-    pub const fn new(x: T, y: T) -> Self {
+    pub const fn new(x: i32, y: i32) -> Self {
         Self { x, y }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Size<T> {
-    pub width: T,
-    pub height: T,
+pub struct Size {
+    pub width: u32,
+    pub height: u32,
 }
 
-impl<T> Size<T> {
+impl Size {
     #[inline]
-    pub const fn new(width: T, height: T) -> Self {
+    pub const fn new(width: u32, height: u32) -> Self {
         Self { width, height }
     }
 }
@@ -33,7 +33,7 @@ impl<T> Size<T> {
 // this will act as a container that will replace our previous image::RgbaImage
 #[derive(Clone, PartialEq, Eq)]
 pub struct RawCardImage {
-    pub size: Size<u32>,
+    pub size: Size,
     pub pixels: Box<[u8]>,
 }
 
