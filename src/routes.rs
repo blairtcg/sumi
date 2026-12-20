@@ -52,7 +52,22 @@ pub async fn handle_render_drop(
         Ok(data) => data,
         Err(err) => {
             renderer.stats.record_failure();
-            return Err(Error::Render { err, left: left.to_string(), right: right.to_string() });
+            // treat timeouts as warnings (system load issues) but other failures as debug info.
+            if matches!(err, Error::Timeout) {
+                tracing::warn!(
+                    "render timed out\n      left: {}\n      right: {}",
+                    left,
+                    right
+                );
+            } else {
+                tracing::debug!(
+                    "render failed\n      left: {}\n      right: {}\n      reason: {}",
+                    left,
+                    right,
+                    err
+                );
+            }
+            return Err(err);
         }
     };
 
