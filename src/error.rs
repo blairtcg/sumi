@@ -7,38 +7,40 @@ use axum::{
 };
 use serde_json::json;
 
-use crate::renderer::RenderError;
-
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum Error {
     BadRequest(String),
-    Render { err: RenderError, left: String, right: String },
+    CardNotFound(String),
+    Timeout,
+    Internal(String),
+    EncodeError(String),
 }
 
 impl Display for Error {
+    #[cold]
+    #[inline(never)]
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         match self {
             Self::BadRequest(msg) => write!(f, "bad request: {msg}"),
-            Self::Render { err, left, right } => {
-                write!(f, "render error (left: {left}, right: {right}): {err}")
-            }
+            Self::CardNotFound(name) => write!(f, "card not found: {name}"),
+            Self::Timeout => write!(f, "render timed out"),
+            Self::Internal(msg) => write!(f, "{msg}"),
+            Self::EncodeError(msg) => write!(f, "encoding failed: {msg}"),
         }
     }
 }
 
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::BadRequest(_) => None,
-            Self::Render { err, .. } => Some(err),
-        }
-    }
-}
+impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl IntoResponse for Error {
+    /*
+    =============
+    into_response
+    =============
+    */
     #[cold]
     #[inline(never)]
     fn into_response(self) -> Response {
@@ -47,34 +49,10 @@ impl IntoResponse for Error {
                 tracing::debug!("bad request rejected: {msg}");
                 (StatusCode::BAD_REQUEST, msg)
             }
-            Self::Render { err, left, right } => {
-                let (status, msg) = match &err {
-                    RenderError::CardNotFound(name) => {
-                        (StatusCode::NOT_FOUND, format!("card not found: {name}"))
-                    }
-                    RenderError::Timeout => {
-                        (StatusCode::GATEWAY_TIMEOUT, "render timed out".to_string())
-                    }
-                    _ => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
-                };
-
-                // treat timeouts as warnings (system load issues) but other failures as debug info.
-                if status == StatusCode::GATEWAY_TIMEOUT {
-                    tracing::warn!(
-                        "render timed out\n      left: {}\n      right: {}",
-                        left,
-                        right
-                    );
-                } else {
-                    tracing::debug!(
-                        "render failed\n      left: {}\n      right: {}\n      reason: {}",
-                        left,
-                        right,
-                        msg
-                    );
-                }
-
-                (status, msg)
+            Self::CardNotFound(_) => (StatusCode::NOT_FOUND, self.to_string()),
+            Self::Timeout => (StatusCode::GATEWAY_TIMEOUT, self.to_string()),
+            Self::Internal(_) | Self::EncodeError(_) => {
+                (StatusCode::INTERNAL_SERVER_ERROR, self.to_string())
             }
         };
 
