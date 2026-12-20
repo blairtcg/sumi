@@ -54,11 +54,7 @@ pub async fn handle_render_drop(
             renderer.stats.record_failure();
             // treat timeouts as warnings (system load issues) but other failures as debug info.
             if matches!(err, Error::Timeout) {
-                tracing::warn!(
-                    "render timed out\n      left: {}\n      right: {}",
-                    left,
-                    right
-                );
+                tracing::warn!("render timed out\n      left: {}\n      right: {}", left, right);
             } else {
                 tracing::debug!(
                     "render failed\n      left: {}\n      right: {}\n      reason: {}",
