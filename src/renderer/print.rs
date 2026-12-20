@@ -8,7 +8,6 @@ pub(super) const TEXT_SIZE: f32 = 60.0;
 
 #[derive(Clone, Copy)]
 struct GlyphPixel {
-    fg_rgb: u8,
     fg_a: u8,
     inv_a: u8,
 }
@@ -30,6 +29,11 @@ struct LetterSet {
     ref_width: i32,
 }
 
+/*
+=============
+LETTERS
+=============
+*/
 static LETTERS: LazyLock<LetterSet> = LazyLock::new(|| {
     let font_data = include_bytes!("../../assets/LexendDeca-Bold.ttf") as &[u8];
     let font =
@@ -46,23 +50,15 @@ static LETTERS: LazyLock<LetterSet> = LazyLock::new(|| {
         let mut white_pass = Vec::with_capacity(coverage.len());
 
         for &cov in &coverage {
-            white_pass.push(GlyphPixel { fg_rgb: cov, fg_a: cov, inv_a: 255 - cov });
+            white_pass.push(GlyphPixel { fg_a: cov, inv_a: 255 - cov });
 
             // make the shadow lighter (90/255) for the ambient pass.
             let ambient_a = ((u32::from(cov) * 90) / 255) as u8;
-            ambient_shadow_pass.push(GlyphPixel {
-                fg_rgb: 0,
-                fg_a: ambient_a,
-                inv_a: 255 - ambient_a,
-            });
+            ambient_shadow_pass.push(GlyphPixel { fg_a: ambient_a, inv_a: 255 - ambient_a });
 
             // make the shadow darker (190/255) for the contact pass.
             let contact_a = ((u32::from(cov) * 190) / 255) as u8;
-            contact_shadow_pass.push(GlyphPixel {
-                fg_rgb: 0,
-                fg_a: contact_a,
-                inv_a: 255 - contact_a,
-            });
+            contact_shadow_pass.push(GlyphPixel { fg_a: contact_a, inv_a: 255 - contact_a });
         }
 
         Letter {
@@ -122,7 +118,7 @@ pub(super) fn draw_print_number(
     canvas_height: u32,
     canvas_buf: &mut [u8],
     print_number: &[u8],
-    pos: Point<i32>,
+    pos: Point,
 ) {
     // draw the shadows first so they appear underneath the white text.
     draw_pass(
@@ -146,6 +142,88 @@ pub(super) fn draw_print_number(
     draw_pass(canvas_width, canvas_height, canvas_buf, print_number, pos, PassKind::Foreground);
 }
 
+struct ClippedGlyph {
+    x_start: i32,
+    y_start: i32,
+    y_end: i32,
+    width: usize,
+    draw_x: i32,
+    draw_y: i32,
+}
+
+#[inline]
+#[allow(clippy::cast_sign_loss)]
+fn clip_glyph(
+    letter: &Letter,
+    pos: Point,
+    canvas_width: i32,
+    canvas_height: i32,
+) -> Option<ClippedGlyph> {
+    let letter_width = i32::from(letter.width);
+    let letter_height = i32::from(letter.height);
+    let draw_x = pos.x + i32::from(letter.offset_x);
+    let draw_y = pos.y + i32::from(letter.offset_y);
+
+    // clip the drawing area if it goes outside the canvas boundaries.
+    let y_start = 0.max(-draw_y);
+    let y_end = letter_height.min(canvas_height - draw_y);
+    if y_start >= y_end {
+        return None;
+    }
+
+    let x_start = 0.max(-draw_x);
+    let x_end = letter_width.min(canvas_width - draw_x);
+    if x_start >= x_end {
+        return None;
+    }
+
+    Some(ClippedGlyph { x_start, y_start, y_end, width: (x_end - x_start) as usize, draw_x, draw_y })
+}
+
+#[inline]
+fn lookup_letter(b: u8) -> Option<&'static Letter> {
+    match b {
+        b'#' => Some(&LETTERS.hash),
+        b'0'..=b'9' => Some(&LETTERS.digits[(b - b'0') as usize]),
+        _ => None,
+    }
+}
+
+#[inline]
+fn blend_pixel(pixel: &mut [u8], glyph: GlyphPixel, is_foreground: bool) {
+    // skip fully transparent pixels to save time.
+    if glyph.fg_a == 0 {
+        return;
+    }
+
+    // if the pixel is fully opaque white, we just copy it directly.
+    if is_foreground && glyph.fg_a == 255 {
+        pixel.copy_from_slice(&[255, 255, 255, 255]);
+        return;
+    }
+
+    // llvm already turns constant / 255 into a multiply-shift, so no slow div here.
+    // + 127 rounds to nearest and matches the old bitshift trick for all 0..=65025.
+    let fg_a = u32::from(glyph.fg_a);
+    let inv_a = u32::from(glyph.inv_a);
+
+    if is_foreground {
+        // result = background * (1 - alpha) + foreground * alpha (white = 255)
+        let blend = |bg: u8| -> u8 { (fg_a + (u32::from(bg) * inv_a + 127) / 255) as u8 };
+        pixel[0] = blend(pixel[0]);
+        pixel[1] = blend(pixel[1]);
+        pixel[2] = blend(pixel[2]);
+        pixel[3] = blend(pixel[3]);
+    } else {
+        // darken the background behind the shadow glyph.
+        let darken = |bg: u8| -> u8 { ((u32::from(bg) * inv_a + 127) / 255) as u8 };
+        pixel[0] = darken(pixel[0]);
+        pixel[1] = darken(pixel[1]);
+        pixel[2] = darken(pixel[2]);
+        pixel[3] = (fg_a + (u32::from(pixel[3]) * inv_a + 127) / 255) as u8;
+    }
+}
+
 /*
 =============
 draw_pass
@@ -157,113 +235,44 @@ fn draw_pass(
     canvas_height: u32,
     canvas_buf: &mut [u8],
     print_number: &[u8],
-    mut pos: Point<i32>,
+    mut pos: Point,
     pass_kind: PassKind,
 ) {
     let canvas_width = canvas_width.cast_signed();
     let canvas_height = canvas_height.cast_signed();
     let canvas_w = canvas_width as usize;
+    let is_foreground = pass_kind == PassKind::Foreground;
 
     for &b in print_number {
-        let letter = match b {
-            b'#' => &LETTERS.hash,
-            b'0'..=b'9' => &LETTERS.digits[(b - b'0') as usize],
-            _ => continue,
+        let Some(letter) = lookup_letter(b) else {
+            continue;
         };
 
-        let letter_width = i32::from(letter.width);
-        let letter_height = i32::from(letter.height);
-        let letter_w = letter_width as usize;
-
-        let draw_y = pos.y + i32::from(letter.offset_y);
-
-        // clip the drawing area if it goes outside the canvas boundaries.
-        let draw_y_start = 0.max(-draw_y);
-        let draw_y_end = letter_height.min(canvas_height - draw_y);
-
-        if draw_y_start >= draw_y_end {
+        let Some(clip) = clip_glyph(letter, pos, canvas_width, canvas_height) else {
             pos.x += i32::from(letter.advance_width);
             continue;
-        }
+        };
 
-        let draw_x_start = 0.max(-(pos.x + i32::from(letter.offset_x)));
-        let draw_x_end = letter_width.min(canvas_width - (pos.x + i32::from(letter.offset_x)));
-
-        if draw_x_start >= draw_x_end {
-            pos.x += i32::from(letter.advance_width);
-            continue;
-        }
-
+        let letter_w = usize::from(letter.width);
         let glyph_pass = match pass_kind {
             PassKind::AmbientShadow => &letter.ambient_shadow_pass,
             PassKind::ContactShadow => &letter.contact_shadow_pass,
             PassKind::Foreground => &letter.white_pass,
         };
 
-        for draw_y_offset in draw_y_start..draw_y_end {
-            let canvas_y = draw_y + draw_y_offset;
-
+        for draw_y_offset in clip.y_start..clip.y_end {
             // calculate the exact memory address for the pixel row.
-            let canvas_row_idx = canvas_y as usize;
-            let canvas_col_idx = (pos.x + i32::from(letter.offset_x) + draw_x_start) as usize;
+            let canvas_row_idx = (clip.draw_y + draw_y_offset) as usize;
+            let canvas_col_idx = (clip.draw_x + clip.x_start) as usize;
             let canvas_pixel_start = (canvas_row_idx * canvas_w + canvas_col_idx) * 4;
 
-            let letter_row_idx = draw_y_offset as usize;
-            let letter_col_idx = draw_x_start as usize;
-            let letter_pixel_start = letter_row_idx * letter_w + letter_col_idx;
+            let letter_pixel_start = (draw_y_offset as usize) * letter_w + (clip.x_start as usize);
 
-            let count = (draw_x_end - draw_x_start) as usize;
-
-            let canvas_pixel_end = canvas_pixel_start + count * 4;
-            let letter_pixel_end = letter_pixel_start + count;
-
-            let target_pixels = &mut canvas_buf[canvas_pixel_start..canvas_pixel_end];
-            let letter_row = &glyph_pass[letter_pixel_start..letter_pixel_end];
+            let target_pixels = &mut canvas_buf[canvas_pixel_start..canvas_pixel_start + clip.width * 4];
+            let letter_row = &glyph_pass[letter_pixel_start..letter_pixel_start + clip.width];
 
             for (pixel, glyph) in target_pixels.chunks_exact_mut(4).zip(letter_row.iter()) {
-                // skip fully transparent pixels to save time.
-                if glyph.fg_a == 0 {
-                    continue;
-                }
-
-                // if the pixel is fully opaque white, we just copy it directly.
-                if pass_kind == PassKind::Foreground && glyph.fg_a == 255 {
-                    pixel.copy_from_slice(&[255, 255, 255, 255]);
-                    continue;
-                }
-
-                if pass_kind != PassKind::Foreground {
-                    let inv_a = u32::from(glyph.inv_a);
-                    let fg_a = u32::from(glyph.fg_a);
-
-                    // blend the shadow color with the background.
-                    let scale = |bg: u8| -> u8 {
-                        let t = u32::from(bg) * inv_a + 128;
-                        ((t + (t >> 8)) >> 8) as u8
-                    };
-
-                    pixel[0] = scale(pixel[0]);
-                    pixel[1] = scale(pixel[1]);
-                    pixel[2] = scale(pixel[2]);
-                    let t_alpha = u32::from(pixel[3]) * inv_a + 128;
-                    pixel[3] = (fg_a + ((t_alpha + (t_alpha >> 8)) >> 8)) as u8;
-                    continue;
-                }
-
-                let fg_rgb = u32::from(glyph.fg_rgb);
-                let fg_a = u32::from(glyph.fg_a);
-                let inv_a = u32::from(glyph.inv_a);
-
-                // result = background * (1 - alpha) + foreground * alpha
-                let blend = |bg: u8, fg: u32, inv: u32| -> u8 {
-                    let t = u32::from(bg) * inv + 128;
-                    (fg + ((t + (t >> 8)) >> 8)) as u8
-                };
-
-                pixel[0] = blend(pixel[0], fg_rgb, inv_a);
-                pixel[1] = blend(pixel[1], fg_rgb, inv_a);
-                pixel[2] = blend(pixel[2], fg_rgb, inv_a);
-                pixel[3] = blend(pixel[3], fg_a, inv_a);
+                blend_pixel(pixel, *glyph, is_foreground);
             }
         }
 
@@ -283,11 +292,7 @@ pub(super) fn measure_print_number(print_number: &[u8]) -> i32 {
     print_number
         .iter()
         .copied()
-        .filter_map(|b| match b {
-            b'#' => Some(&LETTERS.hash),
-            b'0'..=b'9' => Some(&LETTERS.digits[(b - b'0') as usize]),
-            _ => None,
-        })
+        .filter_map(lookup_letter)
         .map(|letter| i32::from(letter.advance_width))
         .sum()
 }
