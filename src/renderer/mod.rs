@@ -1,7 +1,6 @@
 mod cache;
 mod canvas;
 mod encoder;
-mod error;
 mod pixels;
 mod print;
 
@@ -13,10 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bytes::Bytes;
 pub use cache::CardCache;
 use canvas::create_drop_image;
-pub use error::{RenderError, Result};
 use print::init_font;
 use tokio::{
     sync::Semaphore,
@@ -25,7 +22,10 @@ use tokio::{
     try_join,
 };
 
-use crate::metrics::Metrics;
+use crate::{
+    error::{Error, Result},
+    metrics::Metrics,
+};
 
 const TIMEOUT_SECONDS: u64 = 10;
 
@@ -115,14 +115,14 @@ impl CardRenderer {
         right_card_name: &str,
         left_print_number: PrintNumber,
         right_print_number: PrintNumber,
-    ) -> Result<Bytes> {
+    ) -> Result<Vec<u8>> {
         let deadline = TokioInstant::now() + Duration::from_secs(TIMEOUT_SECONDS);
 
         // this makes sure we dont handle too many heavy tasks at the exact same time.
         let permit = timeout_at(deadline, self.cpu_semaphore.clone().acquire_owned())
             .await
-            .map_err(|_| RenderError::Timeout)?
-            .map_err(|_| RenderError::Internal("cpu semaphore died".to_string()))?;
+            .map_err(|_| Error::Timeout)?
+            .map_err(|_| Error::Internal("cpu semaphore died".to_string()))?;
 
         let remaining = deadline.saturating_duration_since(TokioInstant::now());
 
@@ -130,28 +130,25 @@ impl CardRenderer {
             try_join!(self.card_cache.get(left_card_name), self.card_cache.get(right_card_name))
         })
         .await
-        .map_err(|_| RenderError::Timeout)??;
+        .map_err(|_| Error::Timeout)??;
 
         let remaining = deadline.saturating_duration_since(TokioInstant::now());
 
         let result = timeout(
             remaining,
-            task::spawn_blocking({
-                let permit = permit;
-                move || {
-                    let _lock = permit;
-                    create_drop_image(
-                        &left_card,
-                        &right_card,
-                        left_print_number,
-                        right_print_number,
-                    )
-                }
+            task::spawn_blocking(move || {
+                let _lock = permit;
+                create_drop_image(
+                    &left_card,
+                    &right_card,
+                    left_print_number,
+                    right_print_number,
+                )
             }),
         )
         .await
-        .map_err(|_| RenderError::Timeout)?
-        .map_err(|e| RenderError::Internal(format!("task failed: {e}")))??;
+        .map_err(|_| Error::Timeout)?
+        .map_err(|e| Error::Internal(format!("task failed: {e}")))??;
 
         Ok(result)
     }
