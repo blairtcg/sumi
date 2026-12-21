@@ -36,15 +36,15 @@ LETTERS
 =============
 */
 static LETTERS: LazyLock<LetterSet> = LazyLock::new(|| {
+    const AMBIENT_SHADOW_ALPHA: u32 = 90;
+    const CONTACT_SHADOW_ALPHA: u32 = 190;
+
     let font_data = include_bytes!("../../assets/LexendDeca-Bold.ttf") as &[u8];
     let font =
         Font::from_bytes(font_data, FontSettings::default()).expect("could not load font file");
     // safe to unwrap because font is built in and won't change during runtime.
     let metrics = font.horizontal_line_metrics(TEXT_SIZE).expect("font should have line metrics");
     let ascent = metrics.ascent;
-
-    const AMBIENT_SHADOW_ALPHA: u32 = 90;
-    const CONTACT_SHADOW_ALPHA: u32 = 190;
 
     let render_char = |c: char| -> Letter {
         let (glyph_metrics, coverage) = font.rasterize(c, TEXT_SIZE);
