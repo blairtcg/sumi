@@ -104,7 +104,8 @@ impl CardCache {
             .map(|(k, p)| (Arc::clone(k), Arc::clone(p)))
             .ok_or_else(|| Error::CardNotFound(name.to_string()))?;
 
-        if let Some(image) = self.decoded.lock().unwrap_or_else(PoisonError::into_inner).get(name) {
+        let cached = self.decoded.lock().unwrap_or_else(PoisonError::into_inner).get(name);
+        if let Some(image) = cached {
             return Ok(image);
         }
 
