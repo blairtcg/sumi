@@ -18,7 +18,7 @@ use print::init_font;
 use tokio::{
     sync::Semaphore,
     task,
-    time::{Instant as TokioInstant, timeout, timeout_at},
+    time::{Instant as TokioInstant, timeout_at},
     try_join,
 };
 
@@ -40,11 +40,13 @@ The card print number between #1 and #999.
 pub struct PrintNumber(u16);
 
 impl PrintNumber {
+    #[must_use]
     #[inline]
     pub fn new(val: u32) -> Self {
         Self(val.clamp(1, 999) as u16)
     }
 
+    #[must_use]
     #[inline]
     pub const fn value(self) -> u16 {
         self.0
@@ -60,7 +62,7 @@ Handles card image renders using dedicated CPU thread pool.
 */
 #[derive(Debug)]
 pub struct CardRenderer {
-    pub card_cache: CardCache,
+    card_cache: CardCache,
     pub start_time: Instant,
     pub stats: Metrics,
     cpu_semaphore: Arc<Semaphore>,
@@ -74,6 +76,7 @@ impl CardRenderer {
     =============
     */
     pub fn new(cards_directory: impl AsRef<Path>) -> Result<Self> {
+        // fallback to 4 if os won't report core count
         let cores = thread::available_parallelism().map_or(4, NonZero::get);
         tracing::info!("sumi woke up with [{cores} cpu cores]");
         init_font();
@@ -124,27 +127,27 @@ impl CardRenderer {
             .map_err(|_| Error::Timeout)?
             .map_err(|_| Error::Internal("cpu semaphore died".to_string()))?;
 
-        let remaining = deadline.saturating_duration_since(TokioInstant::now());
-
-        let (left_card, right_card) = timeout(remaining, async {
+        let (left_card, right_card) = timeout_at(deadline, async {
             try_join!(self.card_cache.get(left_card_name), self.card_cache.get(right_card_name))
         })
         .await
         .map_err(|_| Error::Timeout)??;
 
-        let remaining = deadline.saturating_duration_since(TokioInstant::now());
-
-        let result = timeout(
-            remaining,
+        timeout_at(
+            deadline,
             task::spawn_blocking(move || {
-                let _lock = permit;
-                create_drop_image(&left_card, &right_card, left_print_number, right_print_number)
+                // hold permit until blocking render finishes
+                let _permit = permit;
+                create_drop_image(
+                    &left_card,
+                    &right_card,
+                    left_print_number,
+                    right_print_number,
+                )
             }),
         )
         .await
         .map_err(|_| Error::Timeout)?
-        .map_err(|e| Error::Internal(format!("task failed: {e}")))??;
-
-        Ok(result)
+        .map_err(|e| Error::Internal(format!("task failed: {e}")))?
     }
 }
