@@ -23,6 +23,7 @@ const COLOR_FAIL: &str = rgb!(239, 35, 60);
 const COLOR_TEXT: &str = rgb!(226, 226, 226);
 const RESET: &str = "\x1b[0m";
 
+#[derive(Debug, Default, Clone, Copy)]
 pub struct LogFormatter;
 
 impl<S, N> FormatEvent<S, N> for LogFormatter
@@ -38,6 +39,7 @@ where
     ) -> fmt::Result {
         let level = *event.metadata().level();
 
+        // padded to 5 chars so log columns stay aligned
         let (color, label) = match level {
             Level::TRACE => (COLOR_TRACE, "trace"),
             Level::DEBUG => (COLOR_DEBUG, "debug"),
@@ -48,8 +50,6 @@ where
 
         write!(writer, "{color}{label}{RESET} {COLOR_TEXT}")?;
         context.field_format().format_fields(writer.by_ref(), event)?;
-        write!(writer, "{RESET}")?;
-
-        writeln!(writer)
+        writeln!(writer, "{RESET}")
     }
 }
