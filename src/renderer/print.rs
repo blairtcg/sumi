@@ -179,7 +179,14 @@ fn clip_glyph(
         return None;
     }
 
-    Some(ClippedGlyph { x_start, y_start, y_end, width: (x_end - x_start) as usize, draw_x, draw_y })
+    Some(ClippedGlyph {
+        x_start,
+        y_start,
+        y_end,
+        width: (x_end - x_start) as usize,
+        draw_x,
+        draw_y,
+    })
 }
 
 #[inline]
@@ -268,7 +275,8 @@ fn draw_pass(
 
             let letter_pixel_start = (draw_y_offset as usize) * letter_w + (clip.x_start as usize);
 
-            let target_pixels = &mut canvas_buf[canvas_pixel_start..canvas_pixel_start + clip.width * 4];
+            let target_pixels =
+                &mut canvas_buf[canvas_pixel_start..canvas_pixel_start + clip.width * 4];
             let letter_row = &glyph_pass[letter_pixel_start..letter_pixel_start + clip.width];
 
             for (pixel, glyph) in target_pixels.chunks_exact_mut(4).zip(letter_row.iter()) {

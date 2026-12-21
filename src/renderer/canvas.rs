@@ -180,7 +180,8 @@ fn copy_the_cards(
             row[right_end..].fill(0);
         }
 
-        row[left_start..left_end].copy_from_slice(&left_card.pixels[left_src..left_src + left_row_bytes]);
+        row[left_start..left_end]
+            .copy_from_slice(&left_card.pixels[left_src..left_src + left_row_bytes]);
         row[right_start..right_end]
             .copy_from_slice(&right_card.pixels[right_src..right_src + right_row_bytes]);
 

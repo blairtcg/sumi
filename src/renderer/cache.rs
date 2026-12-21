@@ -82,9 +82,7 @@ impl CardCache {
         let file_index = Self::build_card_list(cards_directory.as_ref());
 
         if file_index.is_empty() {
-            return Err(Error::Internal(
-                "no cards found..? pls check or set path".to_string(),
-            ));
+            return Err(Error::Internal("no cards found..? pls check or set path".to_string()));
         }
 
         Ok(Self {
@@ -177,9 +175,8 @@ decode_card_from_disk
 =============
 */
 fn decode_card_from_disk(path: &Path) -> Result<Arc<RawCardImage>> {
-    let file_bytes = fs::read(path).map_err(|e| {
-        Error::Internal(format!("failed to open file '{}': {e}", path.display()))
-    })?;
+    let file_bytes = fs::read(path)
+        .map_err(|e| Error::Internal(format!("failed to open file '{}': {e}", path.display())))?;
 
     let is_webp = file_bytes.starts_with(b"RIFF") && file_bytes.get(8..12) == Some(b"WEBP");
     if !is_webp {

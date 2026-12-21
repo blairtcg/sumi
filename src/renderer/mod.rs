@@ -138,12 +138,7 @@ impl CardRenderer {
             task::spawn_blocking(move || {
                 // hold permit until blocking render finishes
                 let _permit = permit;
-                create_drop_image(
-                    &left_card,
-                    &right_card,
-                    left_print_number,
-                    right_print_number,
-                )
+                create_drop_image(&left_card, &right_card, left_print_number, right_print_number)
             }),
         )
         .await
