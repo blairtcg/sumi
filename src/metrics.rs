@@ -15,6 +15,7 @@ pub struct Metrics {
 }
 
 impl Metrics {
+    // relaxed ordering is enough lol
     #[inline]
     pub fn record_success(&self, bytes: ImageBytes, render_time: RenderDurationMs) {
         self.successful_renders.fetch_add(1, Ordering::Relaxed);
@@ -27,21 +28,25 @@ impl Metrics {
         self.failed_renders.fetch_add(1, Ordering::Relaxed);
     }
 
+    #[must_use]
     #[inline]
     pub fn successful_renders(&self) -> u64 {
         self.successful_renders.load(Ordering::Relaxed)
     }
 
+    #[must_use]
     #[inline]
     pub fn failed_renders(&self) -> u64 {
         self.failed_renders.load(Ordering::Relaxed)
     }
 
+    #[must_use]
     #[inline]
     pub fn total_image_bytes(&self) -> u64 {
         self.total_image_bytes.load(Ordering::Relaxed)
     }
 
+    #[must_use]
     #[inline]
     pub fn total_render_time_ms(&self) -> u64 {
         self.total_render_time_ms.load(Ordering::Relaxed)
