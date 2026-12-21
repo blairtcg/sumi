@@ -11,12 +11,13 @@ use crate::{
     renderer::pixels::{CARD_HEIGHT, CARD_WIDTH, RawCardImage, Size},
 };
 
+// ~85 decoded 725x1040 rgba cards (~3 MiB each)
 const MAX_CARD_CACHE_BYTES: usize = 256 * 1024 * 1024;
 
 struct CacheEntry {
     image: Arc<RawCardImage>,
     bytes: usize,
-    last_used: u64,
+    last_used_tick: u64,
 }
 
 struct DecodedCache {
@@ -29,7 +30,7 @@ impl DecodedCache {
     fn get(&mut self, name: &str) -> Option<Arc<RawCardImage>> {
         let entry = self.entries.get_mut(name)?;
         self.tick = self.tick.wrapping_add(1);
-        entry.last_used = self.tick;
+        entry.last_used_tick = self.tick;
         Some(Arc::clone(&entry.image))
     }
 
@@ -43,7 +44,7 @@ impl DecodedCache {
             let Some(evict_key) = self
                 .entries
                 .iter()
-                .min_by_key(|(_, entry)| entry.last_used)
+                .min_by_key(|(_, entry)| entry.last_used_tick)
                 .map(|(k, _)| Arc::clone(k))
             else {
                 break;
@@ -56,7 +57,7 @@ impl DecodedCache {
         self.tick = self.tick.wrapping_add(1);
         self.used_bytes = self.used_bytes.saturating_add(bytes);
         self.entries
-            .insert(key, CacheEntry { image: Arc::clone(image), bytes, last_used: self.tick });
+            .insert(key, CacheEntry { image: Arc::clone(image), bytes, last_used_tick: self.tick });
     }
 }
 
@@ -81,7 +82,9 @@ impl CardCache {
         let file_index = Self::build_card_list(cards_directory.as_ref());
 
         if file_index.is_empty() {
-            return Err(Error::Internal("no cards found..? pls check or set path".to_string()));
+            return Err(Error::Internal(
+                "no cards found..? pls check or set path".to_string(),
+            ));
         }
 
         Ok(Self {
@@ -112,9 +115,7 @@ impl CardCache {
             .await
             .map_err(|e| Error::Internal(format!("task panicked: {e}")))??;
 
-        if image.pixels.len() <= MAX_CARD_CACHE_BYTES {
-            self.decoded.lock().unwrap_or_else(PoisonError::into_inner).insert(key, &image);
-        }
+        self.decoded.lock().unwrap_or_else(PoisonError::into_inner).insert(key, &image);
 
         Ok(image)
     }
@@ -173,15 +174,15 @@ fn scan_cards_dir(base_dir: &Path, dir: &Path, index: &mut HashMap<Arc<str>, Arc
 /*
 =============
 decode_card_from_disk
-
-helper to read and decode a webp card from disk.
 =============
 */
 fn decode_card_from_disk(path: &Path) -> Result<Arc<RawCardImage>> {
-    let file_bytes = fs::read(path)
-        .map_err(|e| Error::Internal(format!("failed to open file '{}': {e}", path.display())))?;
+    let file_bytes = fs::read(path).map_err(|e| {
+        Error::Internal(format!("failed to open file '{}': {e}", path.display()))
+    })?;
 
-    if !file_bytes.starts_with(b"RIFF") || file_bytes.get(8..12) != Some(b"WEBP") {
+    let is_webp = file_bytes.starts_with(b"RIFF") && file_bytes.get(8..12) == Some(b"WEBP");
+    if !is_webp {
         tracing::warn!("rejected '{}' (only webp supported)", path.display());
         return Err(Error::Internal(format!("'{}' is not a webp", path.display())));
     }
