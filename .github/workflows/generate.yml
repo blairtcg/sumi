@@ -16,43 +16,66 @@ jobs:
     - name: Install rust
       run: rustup toolchain install nightly
 
+    - name: Cache rust environment
+      uses: Swatinem/rust-cache@v2
+
     - name: Build sumi
       run: cargo +nightly build --release
 
-    - name: Start sumi server
+    - name: Start sumi and request random drop
       env:
         CARDS_DIR: "assets"
         PORT: 3000
         RUST_LOG: info
       run: |
-        cargo +nightly run --release > sumi.log 2>&1 &
-        echo $! > sumi.pid
-        sleep 5 
-
-    - name: Request random drop
-      run: |
         mkdir -p generated
-        CARDS=($(find assets -type f \( -name "*.webp" \) | sed 's|assets/||' | sed 's|\.webp||' | sed 's|\.png||'))
-        
+        mapfile -t CARDS < <(find assets -type f -name "*.webp" | sed 's|^assets/||; s|\.webp$||')
+
         if [ ${#CARDS[@]} -eq 0 ]; then
           echo "Error: No cards (.webp) found in the assets folder."
           exit 1
         fi
-        
+
+        ./target/release/sumi > sumi.log 2>&1 &
+        SUMI_PID=$!
+        cleanup() {
+          kill "$SUMI_PID" 2>/dev/null || true
+          wait "$SUMI_PID" 2>/dev/null || true
+          echo "--- sumi.log ---"
+          cat sumi.log 2>/dev/null || true
+        }
+        trap cleanup EXIT
+
+        for i in $(seq 1 30); do
+          if curl -sf http://127.0.0.1:3000/health > /dev/null; then
+            echo "sumi is ready"
+            break
+          fi
+          if ! kill -0 "$SUMI_PID" 2>/dev/null; then
+            echo "sumi exited before becoming healthy"
+            exit 1
+          fi
+          sleep 1
+        done
+
+        if ! curl -sf http://127.0.0.1:3000/health > /dev/null; then
+          echo "sumi failed to become healthy within 30s"
+          exit 1
+        fi
+
         CARD1=${CARDS[$((RANDOM % ${#CARDS[@]}))]}
         CARD2=${CARDS[$((RANDOM % ${#CARDS[@]}))]}
         PRINT1=$((1 + RANDOM % 9))
         PRINT2=$((1 + RANDOM % 9))
         FILENAME="drop_$(date +%s).webp"
-        curl -s -f -o "generated/$FILENAME" "http://localhost:3000/render/drop?left=$CARD1&right=$CARD2&left_print=$PRINT1&right_print=$PRINT2"
-        
-        echo "image rendered and saved to generated/$FILENAME"
+        curl -s -S -f -G -o "generated/$FILENAME" \
+          --data-urlencode "left=$CARD1" \
+          --data-urlencode "right=$CARD2" \
+          --data-urlencode "left_print=$PRINT1" \
+          --data-urlencode "right_print=$PRINT2" \
+          "http://127.0.0.1:3000/render/drop"
 
-    - name: Stop sumi server
-      run: |
-        if [ -f sumi.pid ]; then
-          kill $(cat sumi.pid) || true
-        fi
+        echo "image rendered and saved to generated/$FILENAME"
 
     - name: Commit and push image to repo
       uses: stefanzweifel/git-auto-commit-action@v5
