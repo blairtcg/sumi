@@ -1,6 +1,7 @@
+<a id="top"></a>
+
 <div align="center">
   <img src="assets/IMG_8182.png" alt="Sumi logo" width="200">
-
   <h2>Image renderer for @Blair!</h2>
 
 [![Last commit](https://www.shieldcn.dev/github/last-commit/blairtcg/sumi.svg?variant=secondary&size=sm&font=space-grotesk&color=bde0fe)](https://github.com/blairtcg/sumi/commits/main)
@@ -32,19 +33,19 @@ Download and run rustup-init.exe from <https://rustup.rs/>
 
 ## Benches
 
-| Component   | Specification                            |
-| :---------- | :--------------------------------------- |
-| **CPU**     | AMD EPYC 9V74 (2 Cores / 4 vCPUs, Zen 4) |
-| **RAM**     | 15 GiB                                   |
-| **OS**      | Ubuntu 24.04.5 LTS                       |
-| **Payload** | 1490×1080 WebP (~391 KB / response)      |
+| Component   | Specification                                      |
+| :---------- | :------------------------------------------------- |
+| **CPU**     | Intel Xeon Platinum 8573C (2 Cores / 4 vCPUs)      |
+| **RAM**     | 15 GiB                                             |
+| **OS**      | Ubuntu 26.04.1 LTS                                 |
+| **Payload** | WebP (~305 KB / response, `Q92 M0 seg4 aq100 af0`) |
 
 ### Results [1]
 
 | Profile                   | Duration | RPS       | Throughput | Avg Latency | Stdev     | Max Latency |
 | :------------------------ | :------- | :-------- | :--------- | :---------- | :-------- | :---------- |
-| **4 Threads / 4 Conns**   | 10s      | **41.58** | 16.27 MB/s | 95.96 ms    | 7.80 ms   | 173.38 ms   |
-| **4 Threads / 100 Conns** | 30s      | **42.10** | 16.45 MB/s | 2.28 s      | 358.28 ms | 2.45 s      |
+| **4 Threads / 4 Conns**   | 10s      | **35.67** | 10.87 MB/s | 111.40 ms   | 9.87 ms   | 170.23 ms   |
+| **4 Threads / 100 Conns** | 30s      | **36.37** | 11.09 MB/s | 2.63 s      | 448.87 ms | 2.88 s      |
 
 <details>
 <summary>raw wrk</summary>
@@ -53,20 +54,20 @@ Download and run rustup-init.exe from <https://rustup.rs/>
 Running 10s test @ http://localhost:6767
   4 threads and 4 connections
   Thread Stats   Avg      Stdev     Max   +/- Stdev
-    Latency    95.96ms    7.80ms 173.38ms   87.38%
-    Req/Sec    10.37      2.26    20.00     94.21%
-  420 requests in 10.10s, 164.32MB read
-Requests/sec:     41.58
-Transfer/sec:     16.27MB
+    Latency   111.40ms    9.87ms 170.23ms   68.61%
+    Req/Sec     9.34      1.67    10.00     88.30%
+  360 requests in 10.09s, 109.68MB read
+Requests/sec:     35.67
+Transfer/sec:     10.87MB
 
 Running 30s test @ http://localhost:6767
   4 threads and 100 connections
   Thread Stats   Avg      Stdev     Max   +/- Stdev
-    Latency     2.28s   358.28ms   2.45s    93.69%
-    Req/Sec    32.73     15.95    60.00     65.17%
-  1267 requests in 30.10s, 495.14MB read
-Requests/sec:     42.10
-Transfer/sec:     16.45MB
+    Latency     2.63s   448.87ms   2.88s    92.78%
+    Req/Sec    28.72     13.79    50.00     80.11%
+  1094 requests in 30.08s, 333.52MB read
+Requests/sec:     36.37
+Transfer/sec:     11.09MB
 ```
 
 </details>
@@ -77,52 +78,28 @@ Instead of manual testing for webp quality settings, we use [Butteraugli](https:
 
 Butteraugli calculates the difference of two images and scores the differences of them on whatever the human eye can notice (aka shitty compression artifacts etc).
 
+## ssimulacra2
+
+[ssimulacra2](https://github.com/cloudinary/ssimulacra2), the more modern alternative of butteraugli gives similar results as well. You can see the main differences of the 2 tools explained nicely by _Jon Sneyer_ (the creator of ssimu2) in [Cloudinary's blog](https://cloudinary.com/blog/detecting_the_psychovisual_impact_of_compression_related_artifacts_using_ssimulacra#butteraugli)
+
 ### Results [2]
 
-```text
-  quality    avg score    max score     avg size    savings      encode    rating
-  ─────────────────────────────────────────────────────────────────────────────────────
-  Q 65.0        3.961        4.956     108.8 KB    +28.4%     23.40 ms    heavy loss
-  Q 70.0        3.834        5.313     109.5 KB    +27.9%     23.18 ms    moderate loss
-  Q 75.0        3.855        5.328     114.8 KB    +24.4%     23.59 ms    heavy loss
-  Q 78.0        3.350        5.072     117.7 KB    +22.5%     24.50 ms    sweet spot
-  Q 80.0        3.121        4.632     127.4 KB    +16.1%     25.44 ms    great
-  Q 82.0        3.098        4.951     136.9 KB     +9.9%     26.06 ms    great
-  Q 85.0        2.807        4.757     151.8 KB     +0.0%     26.90 ms    elysium
-  Q 90.0        2.675        4.761     137.2 KB     +9.6%     30.33 ms    elysium
-```
+- 261 configs were tested
 
-### Q 80
+| config                             |      ssim2 |   zoom_wst |    butter | light_edg |   a_rmse |         size |      encode |
+| :--------------------------------- | ---------: | ---------: | --------: | --------: | -------: | -----------: | ----------: |
+| `Q80 M0 seg1 aq85 af0` (legacy)    |     80.287 |     79.196 |     2.613 |     2.245 |     0.51 |     336.7 KB |     54.1 ms |
+| **`Q92 M0 seg4 aq100 af0` (prod)** | **86.163** | **87.411** | **2.345** | **1.379** | **0.00** | **314.9 KB** | **59.4 ms** |
+| `Q92 M0 seg4 aq100 af1` (prev)     |     86.163 |     87.411 |     2.345 |     1.379 |     0.00 |     314.9 KB |     77.0 ms |
 
-At Q 80.0, the worst case card score is 4.632, lower than Q85 (`4.757`) and Q90 (`4.761`) (probably due to random cards but this has been tested repeatedly and the usual winner is either Q **78** or **80** which in this case we settle to Q **80** to _maximize_ quality)
+<div align="center">
 
-Cuts ~24.4 KB per card (~49 KB per our 2 card drop)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/encoder-pareto.svg">
+  <img src="assets/encoder-pareto-light.svg" alt="ssimulacra2 vs encode time" width="840">
+</picture>
 
-Below Q78, distortion will increase over `3.85+` where all the blurriness becomes noticeable
-
-> [!NOTE]
-> <details>
-> <summary><b>ssimulacra2</b></summary>
->
-> You could also use [ssimulacra2](https://github.com/cloudinary/ssimulacra2), the more modern alternative of butteraugli but it provides similar results as well. You can see the main differences of the 2 tools explained nicely by _Jon Sneyer_ (the creator of ssimu2) in [Cloudinary's blog](https://cloudinary.com/blog/detecting_the_psychovisual_impact_of_compression_related_artifacts_using_ssimulacra#butteraugli)
->
-> Here, again the most optimal quality setting would be either Q **78** or **80**
->
-> **Results (3)**
-> ```text
->  quality    avg score    min score     avg size    savings      encode    rating
->  ──────────────────────────────────────────────────────────────────────────────────────
->  Q 65.0       74.794       74.220     131.1 KB    +33.1%     21.96 ms    sweet spot
->  Q 70.0       75.868       75.432     134.6 KB    +31.3%     20.29 ms    sweet spot
->  Q 75.0       76.744       76.469     141.0 KB    +28.1%     20.90 ms    sweet spot
->  Q 78.0       78.814       78.647     151.0 KB    +22.9%     21.93 ms    great
->  Q 80.0       79.931       79.906     164.4 KB    +16.1%     22.55 ms    great
->  Q 82.0       81.110       81.011     176.1 KB    +10.2%     23.27 ms    great
->  Q 85.0       82.703       82.461     196.0 KB     +0.0%     23.18 ms    great
->  Q 90.0       84.954       84.538     160.8 KB    +18.0%     27.18 ms    great
-> ```
->
-> </details>
+</div>
 
 ## Run butteraugli/ssimu2
 
@@ -148,9 +125,7 @@ Build binary with release flags
 
 Run binary in background with logs
 
-Sumi service will run on **port 8888** locally if env isnt set.
-
-You would need auth key if running sumi on separate machine.
+By default, sumi binds to **`127.0.0.1:8888`** (change it with `HOST`, `PORT`, or `CARDS_DIR`).
 
 ```powershell
 just start
@@ -167,3 +142,5 @@ just kill
 ```powershell
 just list
 ```
+
+<p align="right"><a href="#top">↑ back to top</a></p>
