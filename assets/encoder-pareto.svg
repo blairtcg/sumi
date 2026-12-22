@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 382" width="880" height="382" role="img" aria-label="ssimulacra2 score versus encode time across libwebp methods M0, M1, M2, and M4">
+  <defs>
+    <marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M1.2,1.6 L6.8,4 L1.2,6.4" fill="none" stroke="#ffb4a2" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .sans { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
+      .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    </style>
+  </defs>
+
+  <text x="58" y="27" class="sans" font-size="14.5" font-weight="600" fill="#e6edf3" letter-spacing="-0.015em">ssimulacra2 vs encode time</text>
+  <text x="58" y="44" class="sans" font-size="11" fill="#8b949e">higher and further left is better  ·  1510×1080 drop  ·  seg4 aq100 (Q72–Q98)</text>
+
+  <circle cx="696" cy="23.5" r="3.4" fill="#ffb4a2"/>
+  <text x="705" y="27" class="mono" font-size="10.6" font-weight="500" fill="#e6edf3">Q92 M0 af0 (prod)</text>
+  <text x="705" y="43" class="sans" font-size="10.2" fill="#8b949e">59.4 ms · 86.16 · 314.9 KB</text>
+
+  <rect x="58" y="68" width="778" height="262" fill="rgba(255,255,255,0.015)"/>
+  <line x1="58" y1="295.5" x2="836" y2="295.5" stroke="rgba(255,255,255,0.068)" stroke-width="1"/>
+  <text x="48" y="299.0" text-anchor="end" class="mono" font-size="10.2" fill="#8b949e">76</text>
+  <line x1="58" y1="261.1" x2="836" y2="261.1" stroke="rgba(255,255,255,0.068)" stroke-width="1"/>
+  <text x="48" y="264.6" text-anchor="end" class="mono" font-size="10.2" fill="#8b949e">78</text>
+  <line x1="58" y1="226.6" x2="836" y2="226.6" stroke="rgba(255,255,255,0.068)" stroke-width="1"/>
+  <text x="48" y="230.1" text-anchor="end" class="mono" font-size="10.2" fill="#8b949e">80</text>
+  <line x1="58" y1="192.1" x2="836" y2="192.1" stroke="rgba(255,255,255,0.068)" stroke-width="1"/>
+  <text x="48" y="195.6" text-anchor="end" class="mono" font-size="10.2" fill="#8b949e">82</text>
+  <line x1="58" y1="157.6" x2="836" y2="157.6" stroke="rgba(255,255,255,0.068)" stroke-width="1"/>
+  <text x="48" y="161.1" text-anchor="end" class="mono" font-size="10.2" fill="#8b949e">84</text>
+  <line x1="58" y1="123.2" x2="836" y2="123.2" stroke="rgba(255,255,255,0.068)" stroke-width="1"/>
+  <text x="48" y="126.7" text-anchor="end" class="mono" font-size="10.2" fill="#8b949e">86</text>
+  <line x1="58" y1="88.7" x2="836" y2="88.7" stroke="rgba(255,255,255,0.068)" stroke-width="1"/>
+  <text x="48" y="92.2" text-anchor="end" class="mono" font-size="10.2" fill="#8b949e">88</text>
+  <line x1="58" y1="330" x2="836" y2="330" stroke="rgba(255,255,255,0.17)" stroke-width="1"/>
+  <line x1="78.3" y1="330" x2="78.3" y2="334" stroke="rgba(255,255,255,0.17)" stroke-width="1"/>
+  <text x="78.3" y="347.0" text-anchor="middle" class="mono" font-size="10.2" fill="#8b949e">45</text>
+  <line x1="167.8" y1="330" x2="167.8" y2="334" stroke="rgba(255,255,255,0.17)" stroke-width="1"/>
+  <text x="167.8" y="347.0" text-anchor="middle" class="mono" font-size="10.2" fill="#8b949e">55</text>
+  <line x1="242.3" y1="330" x2="242.3" y2="334" stroke="rgba(255,255,255,0.17)" stroke-width="1"/>
+  <text x="242.3" y="347.0" text-anchor="middle" class="mono" font-size="10.2" fill="#8b949e">65</text>
+  <line x1="306.1" y1="330" x2="306.1" y2="334" stroke="rgba(255,255,255,0.17)" stroke-width="1"/>
+  <text x="306.1" y="347.0" text-anchor="middle" class="mono" font-size="10.2" fill="#8b949e">75</text>
+  <line x1="387.5" y1="330" x2="387.5" y2="334" stroke="rgba(255,255,255,0.17)" stroke-width="1"/>
+  <text x="387.5" y="347.0" text-anchor="middle" class="mono" font-size="10.2" fill="#8b949e">90</text>
+  <line x1="477.0" y1="330" x2="477.0" y2="334" stroke="rgba(255,255,255,0.17)" stroke-width="1"/>
+  <text x="477.0" y="347.0" text-anchor="middle" class="mono" font-size="10.2" fill="#8b949e">110</text>
+  <line x1="584.6" y1="330" x2="584.6" y2="334" stroke="rgba(255,255,255,0.17)" stroke-width="1"/>
+  <text x="584.6" y="347.0" text-anchor="middle" class="mono" font-size="10.2" fill="#8b949e">140</text>
+  <line x1="696.7" y1="330" x2="696.7" y2="334" stroke="rgba(255,255,255,0.17)" stroke-width="1"/>
+  <text x="696.7" y="347.0" text-anchor="middle" class="mono" font-size="10.2" fill="#8b949e">180</text>
+  <line x1="796.2" y1="330" x2="796.2" y2="334" stroke="rgba(255,255,255,0.17)" stroke-width="1"/>
+  <text x="796.2" y="347.0" text-anchor="middle" class="mono" font-size="10.2" fill="#8b949e">225</text>
+  <text x="447.0" y="368" text-anchor="middle" class="sans" font-size="10.8" fill="#9da7b3">encode time (ms, log scale)</text>
+  <text x="16" y="199.0" text-anchor="middle" class="sans" font-size="10.8" fill="#9da7b3" transform="rotate(-90 16 199.0)">ssimulacra2 score</text>
+  <path d="M682.8,310.1 L695.4,304.7 L695.7,267.2 L694.7,238.5 L704.5,223.3 L709.1,193.0 L719.1,154.9 L731.4,138.0 L738.5,120.6 L752.7,102.4 L792.0,84.8" fill="none" stroke="#6e7681" stroke-width="1.35" stroke-dasharray="1.8 3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M489.0,309.7 L483.4,302.0 L489.4,263.5 L497.2,242.2 L499.1,222.4 L512.1,194.9 L533.3,162.5 L534.0,144.0 L549.8,123.4 L568.0,107.8 L601.7,86.9" fill="none" stroke="#90a1b8" stroke-width="1.4" stroke-dasharray="5.5 3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M439.8,308.7 L441.5,295.8 L449.4,266.6 L453.7,243.9 L460.0,219.1 L479.8,187.8 L484.2,161.2 L533.3,139.6 L528.3,121.2 L553.6,105.4 L582.6,88.4" fill="none" stroke="#58a6ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M106.1,308.2 L122.6,296.2 L122.6,267.0 L129.7,244.4 L148.7,220.7 L155.5,189.6 L192.3,161.4 L220.5,138.9 L272.2,104.9 L306.7,88.2" fill="none" stroke="#f0f6fc" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="316.7" y="91.7" text-anchor="start" class="mono" font-size="10.6" font-weight="600" fill="#f0f6fc">M0</text>
+  <text x="576.6" y="78.4" text-anchor="end" class="mono" font-size="10.6" font-weight="600" fill="#58a6ff">M1</text>
+  <text x="611.7" y="90.4" text-anchor="start" class="mono" font-size="10.6" font-weight="600" fill="#9eb0c7">M2</text>
+  <text x="802.0" y="88.3" text-anchor="start" class="mono" font-size="10.6" font-weight="600" fill="#8b949e">M4</text>
+  <text x="108.1" y="322.2" class="mono" font-size="9.4" fill="#7d8590">Q72</text>
+  <text x="685.8" y="324.1" class="mono" font-size="9.4" fill="#7d8590">Q72</text>
+  <text x="164.5" y="192.6" class="mono" font-size="9.4" fill="#7d8590">Q85</text>
+  <line x1="312.4" y1="120.3" x2="208.6" y2="120.3" stroke="#ffb4a2" stroke-opacity="0.8" stroke-width="1.2" stroke-dasharray="3 2.5" marker-end="url(#arr)"/>
+  <text x="270.0" y="135.3" text-anchor="middle" class="mono" font-size="9.6" fill="#ffb4a2" paint-order="stroke" stroke="#0d1117" stroke-width="3">−17.6 ms</text>
+  <line x1="165.4" y1="223.6" x2="179.4" y2="229.6" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+  <circle cx="160.4" cy="221.6" r="3.4" fill="#c9d1d9" stroke="#0d1117" stroke-width="1.5"/>
+  <text x="183.4" y="232.6" class="sans" font-size="10.2" font-weight="500" fill="#c9d1d9">legacy Q80</text>
+  <text x="183.4" y="244.6" class="mono" font-size="9.3" fill="#7d8590">54.1 ms · 80.29</text>
+  <circle cx="306.7" cy="88.2" r="3.4" fill="#c9d1d9" stroke="#0d1117" stroke-width="1.5"/>
+  <text x="298.7" y="80.2" text-anchor="end" class="sans" font-size="10.1" font-weight="500" fill="#c9d1d9">Q98 M0</text>
+  <circle cx="246.4" cy="107.6" r="3.4" fill="#58a6ff" stroke="#0d1117" stroke-width="1.5"/>
+  <text x="241.4" y="97.6" text-anchor="end" class="sans" font-size="10.1" font-weight="500" fill="#79c0ff">emu_jpeg Q90</text>
+  <circle cx="317.9" cy="120.3" r="3.4" fill="#c9d1d9" stroke="#0d1117" stroke-width="1.5"/>
+  <text x="326.9" y="123.8" class="sans" font-size="10.1" fill="#c9d1d9">Q92 af1 (prev)</text>
+  <circle cx="202.1" cy="120.3" r="4.5" fill="#ffb4a2" stroke="#0d1117" stroke-width="1.8"/>
+  <text x="192.1" y="119.3" text-anchor="end" class="sans" font-size="10.6" font-weight="600" fill="#ffb4a2" paint-order="stroke" stroke="#0d1117" stroke-width="3">Q92 af0</text>
+  <text x="192.1" y="130.3" text-anchor="end" class="mono" font-size="9.3" fill="#7d8590" paint-order="stroke" stroke="#0d1117" stroke-width="3">prod</text>
+  <text x="836" y="368" text-anchor="end" class="sans" font-size="9.8" fill="#7d8590">af0 and af1 produce identical bytes (314.9 KB)</text>
+</svg>
