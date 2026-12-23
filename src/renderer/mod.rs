@@ -14,6 +14,7 @@ use std::{
 
 pub use cache::CardCache;
 use canvas::create_drop_image;
+use encoder::CancelFlag;
 use print::init_font;
 use tokio::{
     sync::Semaphore,
@@ -28,6 +29,28 @@ use crate::{
 };
 
 const TIMEOUT_SECONDS: u64 = 10;
+const MIN_ENCODE_BUDGET: Duration = Duration::from_millis(150);
+const QUEUE_MULTIPLIER: usize = 4;
+
+struct CancelOnDrop(Option<CancelFlag>);
+
+impl CancelOnDrop {
+    const fn new(flag: CancelFlag) -> Self {
+        Self(Some(flag))
+    }
+
+    fn disarm(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        if let Some(flag) = &self.0 {
+            flag.cancel();
+        }
+    }
+}
 
 /*
 =============
@@ -66,6 +89,7 @@ pub struct CardRenderer {
     pub start_time: Instant,
     pub stats: Metrics,
     cpu_semaphore: Arc<Semaphore>,
+    queue_semaphore: Arc<Semaphore>,
     total_permits: usize,
 }
 
@@ -78,14 +102,17 @@ impl CardRenderer {
     pub fn new(cards_directory: impl AsRef<Path>) -> Result<Self> {
         // fallback to 4 if os won't report core count
         let cores = thread::available_parallelism().map_or(4, NonZero::get);
+        let decode_permits = (cores / 2).max(1);
+        let queue_permits = cores.saturating_mul(QUEUE_MULTIPLIER).max(1);
         tracing::info!("sumi woke up with [{cores} cpu cores]");
         init_font();
 
         Ok(Self {
-            card_cache: CardCache::new(cards_directory.as_ref())?,
+            card_cache: CardCache::with_decode_permits(cards_directory.as_ref(), decode_permits)?,
             start_time: Instant::now(),
             stats: Metrics::default(),
             cpu_semaphore: Arc::new(Semaphore::new(cores)),
+            queue_semaphore: Arc::new(Semaphore::new(queue_permits)),
             total_permits: cores,
         })
     }
@@ -101,7 +128,8 @@ impl CardRenderer {
         if active_tasks > 0 {
             tracing::info!("finishing {} active tasks..", active_tasks);
         }
-        let _ = self.cpu_semaphore.acquire_many(self.total_permits as u32).await;
+        let _cpu_permits = self.cpu_semaphore.acquire_many(self.total_permits as u32).await;
+        self.card_cache.wait_for_decodes().await;
         tracing::info!("all active tasks finished!");
     }
 
@@ -110,7 +138,6 @@ impl CardRenderer {
     render_drop
     =============
     */
-    #[tracing::instrument(skip(self), err)]
     #[allow(clippy::significant_drop_tightening)]
     pub async fn render_drop(
         &self,
@@ -119,30 +146,52 @@ impl CardRenderer {
         left_print_number: PrintNumber,
         right_print_number: PrintNumber,
     ) -> Result<Vec<u8>> {
+        let _queue_permit =
+            self.queue_semaphore.clone().try_acquire_owned().map_err(|_| Error::Overloaded)?;
+
         let deadline = TokioInstant::now() + Duration::from_secs(TIMEOUT_SECONDS);
 
-        // this makes sure we dont handle too many heavy tasks at the exact same time.
-        let permit = timeout_at(deadline, self.cpu_semaphore.clone().acquire_owned())
-            .await
-            .map_err(|_| Error::Timeout)?
-            .map_err(|_| Error::Internal("cpu semaphore died".to_string()))?;
-
+        // load/decode cards before getting a CPU render permit so cold disk I/O
+        // does not hold render slots idle and starve hot cache requests.
         let (left_card, right_card) = timeout_at(deadline, async {
             try_join!(self.card_cache.get(left_card_name), self.card_cache.get(right_card_name))
         })
         .await
         .map_err(|_| Error::Timeout)??;
 
-        timeout_at(
+        let permit = timeout_at(deadline, self.cpu_semaphore.clone().acquire_owned())
+            .await
+            .map_err(|_| Error::Timeout)?
+            .map_err(|_| Error::Internal("cpu semaphore died".to_string()))?;
+
+        // skip spawning an encode that doesn't have enough budget left to finish
+        if deadline.saturating_duration_since(TokioInstant::now()) < MIN_ENCODE_BUDGET {
+            return Err(Error::Timeout);
+        }
+
+        let cancel_flag = CancelFlag::new();
+        let cancel_guard = CancelOnDrop::new(cancel_flag.clone());
+
+        let result = timeout_at(
             deadline,
             task::spawn_blocking(move || {
-                // hold permit until blocking render finishes
+                // keep permit inside spawn_blocking, dropping the JoinHandle on timeout
+                // does not cancel the running thread so this prevents oversubscribing CPU.
                 let _permit = permit;
-                create_drop_image(&left_card, &right_card, left_print_number, right_print_number)
+                create_drop_image(
+                    &left_card,
+                    &right_card,
+                    left_print_number,
+                    right_print_number,
+                    cancel_flag,
+                )
             }),
         )
         .await
         .map_err(|_| Error::Timeout)?
-        .map_err(|e| Error::Internal(format!("task failed: {e}")))?
+        .map_err(|e| Error::Internal(format!("task failed: {e}")))?;
+
+        cancel_guard.disarm();
+        result
     }
 }
