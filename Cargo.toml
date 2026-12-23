@@ -8,6 +8,7 @@
   axum               = { version = "0.8.9", features = ["http1", "json", "query", "tokio"], default-features = false }
   # pinned these as it introduces breaking ZenPsyAPI changes and requires MSRV 1.89+
   butteraugli        = { version = "=0.9.3", optional = true } 
+  enough             = "0.4"
   fast-ssim2         = { version = "=0.9.1", optional = true }
   fontdue            = { version = "0.9.5", default-features = false }
   imgref             = { version = "1.12.3", optional = true }
@@ -15,7 +16,7 @@
   rgb                = { version = "0.8.53", optional = true }
   serde              = { version = "1.0.230", features = ["serde_derive"], default-features = false }
   serde_json         = "1.0.157"
-  tokio              = { version = "1.54.2", features = ["fs", "rt-multi-thread", "signal"] }
+  tokio              = { version = "1.54.2", features = ["fs", "rt-multi-thread", "signal", "sync"] }
   tracing            = { version = "0.1.45", features = ["attributes"], default-features = false }
   tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt"], default-features = false }
   webpx              = { version = "0.4.1", features = ["decode", "encode"], default-features = false }
@@ -43,7 +44,7 @@
   lto           = "fat"
   opt-level     = 3
   codegen-units = 1
-  panic         = "abort"
+  panic         = "unwind"
   strip         = "symbols"  
 
 [profile.dev]
