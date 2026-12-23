@@ -3,6 +3,8 @@ set windows-shell := ["powershell.exe", "-Command"]
 default:
     @just --list
 
+# optional for builds that run directly on the VPS
+# RUSTFLAGS="-C target-cpu=native" CFLAGS="-O3 -march=native -mtune=native -fomit-frame-pointer" cargo build --release
 build:
     cargo build --release
 
