@@ -1,5 +1,7 @@
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 
+use crate::error::{Error, Result};
+
 pub const CARD_WIDTH: u32 = 725;
 pub const CARD_HEIGHT: u32 = 1040;
 
@@ -33,8 +35,38 @@ impl Size {
 // this will act as a container that will replace our previous image::RgbaImage
 #[derive(Clone, PartialEq, Eq)]
 pub struct RawCardImage {
-    pub size: Size,
-    pub pixels: Box<[u8]>,
+    size: Size,
+    pixels: Box<[u8]>,
+}
+
+impl RawCardImage {
+    pub fn try_new(size: Size, pixels: Box<[u8]>) -> Result<Self> {
+        let expected_len = (size.width as usize)
+            .checked_mul(size.height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or_else(|| Error::Internal("image byte size overflow".to_string()))?;
+
+        if pixels.len() != expected_len {
+            return Err(Error::Internal(format!(
+                "decoded rgba buffer length mismatch: got {}, expected {expected_len} for {}x{}",
+                pixels.len(),
+                size.width,
+                size.height
+            )));
+        }
+
+        Ok(Self { size, pixels })
+    }
+
+    #[inline]
+    pub const fn size(&self) -> Size {
+        self.size
+    }
+
+    #[inline]
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
 }
 
 impl Debug for RawCardImage {
