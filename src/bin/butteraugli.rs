@@ -120,8 +120,9 @@ async fn main() {
 
         for name in &names[..samples] {
             let card = cache.get(name).await.expect("failed to load card");
-            let (w, h) = (card.size.width, card.size.height);
-            let orig = &card.pixels;
+            let size = card.size();
+            let (w, h) = (size.width, size.height);
+            let orig = card.pixels();
 
             let start = Instant::now();
             let webp = encode_webp(w, h, orig, q);
