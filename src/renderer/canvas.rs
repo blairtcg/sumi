@@ -7,7 +7,7 @@ use std::{
 
 use super::{
     PrintNumber,
-    encoder::encode_webp,
+    encoder::{CancelFlag, encode_webp},
     pixels::{Point, RawCardImage},
     print::{TEXT_SIZE, draw_print_number, measure_print_number, ref_number_width},
 };
@@ -17,6 +17,8 @@ use crate::error::{Error, Result};
 const TEXT_PADDING_FROM_EDGE: i32 = 190;
 const PADDING_BETWEEN_CARDS: u32 = 20;
 const TEXT_PADDING_FROM_BOTTOM: i32 = 80;
+
+const MAX_CANVAS_DIMENSION: u32 = 4096;
 
 struct DropLayout {
     width: u32,
@@ -29,18 +31,23 @@ struct DropLayout {
 
 impl DropLayout {
     fn for_cards(left_card: &RawCardImage, right_card: &RawCardImage) -> Result<Self> {
-        let width = left_card
-            .size
+        let left_size = left_card.size();
+        let right_size = right_card.size();
+        let width = left_size
             .width
-            .checked_add(right_card.size.width)
+            .checked_add(right_size.width)
             .and_then(|w| w.checked_add(PADDING_BETWEEN_CARDS * 3))
             .ok_or_else(|| Error::Internal("canvas width overflow".to_string()))?;
-        let height = left_card
-            .size
+        let height = left_size
             .height
-            .max(right_card.size.height)
+            .max(right_size.height)
             .checked_add(PADDING_BETWEEN_CARDS * 2)
             .ok_or_else(|| Error::Internal("canvas height overflow".to_string()))?;
+        if width > MAX_CANVAS_DIMENSION || height > MAX_CANVAS_DIMENSION {
+            return Err(Error::Internal(format!(
+                "canvas dimensions {width}x{height} exceed limit ({MAX_CANVAS_DIMENSION})"
+            )));
+        }
         let byte_len = (width as usize)
             .checked_mul(height as usize)
             .and_then(|pixels| pixels.checked_mul(4))
@@ -52,7 +59,7 @@ impl DropLayout {
             byte_len,
             left_x: PADDING_BETWEEN_CARDS,
             // cannot overflow because the width check above already succeeded
-            right_x: left_card.size.width + PADDING_BETWEEN_CARDS * 2,
+            right_x: left_size.width + PADDING_BETWEEN_CARDS * 2,
             card_y: PADDING_BETWEEN_CARDS,
         })
     }
@@ -72,6 +79,7 @@ pub(super) fn create_drop_image(
     right_card: &RawCardImage,
     left_card_print: PrintNumber,
     right_card_print: PrintNumber,
+    cancel: CancelFlag,
 ) -> Result<Vec<u8>> {
     let start_canvas = Instant::now();
 
@@ -97,9 +105,10 @@ pub(super) fn create_drop_image(
     let right_padding = TEXT_PADDING_FROM_EDGE - ref_number_width();
 
     let left_print_x =
-        (layout.left_x + left_card.size.width).cast_signed() - right_padding - left_print_width;
-    let right_print_x =
-        (layout.right_x + right_card.size.width).cast_signed() - right_padding - right_print_width;
+        (layout.left_x + left_card.size().width).cast_signed() - right_padding - left_print_width;
+    let right_print_x = (layout.right_x + right_card.size().width).cast_signed()
+        - right_padding
+        - right_print_width;
     let print_y = layout.height.cast_signed() - TEXT_SIZE as i32 - TEXT_PADDING_FROM_BOTTOM;
 
     draw_print_number(
@@ -120,7 +129,7 @@ pub(super) fn create_drop_image(
     let print_time = start_print.elapsed();
     let start_encode = Instant::now();
 
-    let result = encode_webp(layout.width, layout.height, canvas.as_slice());
+    let result = encode_webp(layout.width, layout.height, canvas.as_slice(), cancel);
     let encode_time = start_encode.elapsed();
 
     tracing::debug!(
@@ -151,14 +160,16 @@ fn copy_the_cards(
 ) {
     let clear_padding = canvas.needs_padding_clear();
     let buffer = canvas.as_mut_slice();
-    let left_row_bytes = (left_card.size.width as usize) * 4;
-    let right_row_bytes = (right_card.size.width as usize) * 4;
+    let left_size = left_card.size();
+    let right_size = right_card.size();
+    let left_row_bytes = (left_size.width as usize) * 4;
+    let right_row_bytes = (right_size.width as usize) * 4;
     let total_row_bytes = (layout.width as usize) * 4;
 
     let left_x_offset = (layout.left_x as usize) * 4;
     let right_x_offset = (layout.right_x as usize) * 4;
 
-    let common_height = (left_card.size.height.min(right_card.size.height)) as usize;
+    let common_height = (left_size.height.min(right_size.height)) as usize;
     let mut dest_offset = (layout.card_y as usize) * total_row_bytes;
     let mut left_src = 0;
     let mut right_src = 0;
@@ -172,57 +183,124 @@ fn copy_the_cards(
     let right_start = right_x_offset;
     let right_end = right_start + right_row_bytes;
 
-    for _ in 0..common_height {
-        let row = &mut buffer[dest_offset..dest_offset + total_row_bytes];
+    let common_bytes = common_height * total_row_bytes;
+    let common_dest = &mut buffer[dest_offset..dest_offset + common_bytes];
+
+    if clear_padding {
+        copy_common_rows::<true>(
+            common_dest,
+            total_row_bytes,
+            left_card.pixels(),
+            left_row_bytes,
+            left_start,
+            left_end,
+            right_card.pixels(),
+            right_row_bytes,
+            right_start,
+            right_end,
+        );
+    } else {
+        copy_common_rows::<false>(
+            common_dest,
+            total_row_bytes,
+            left_card.pixels(),
+            left_row_bytes,
+            left_start,
+            left_end,
+            right_card.pixels(),
+            right_row_bytes,
+            right_start,
+            right_end,
+        );
+    }
+
+    dest_offset += common_bytes;
+    left_src += common_height * left_row_bytes;
+    right_src += common_height * right_row_bytes;
+
+    if left_size.height != right_size.height {
+        let (src_pixels, x_offset, row_bytes, extra_rows) = if left_size.height > right_size.height
+        {
+            (
+                &left_card.pixels()[left_src..],
+                left_x_offset,
+                left_row_bytes,
+                (left_size.height - right_size.height) as usize,
+            )
+        } else {
+            (
+                &right_card.pixels()[right_src..],
+                right_x_offset,
+                right_row_bytes,
+                (right_size.height - left_size.height) as usize,
+            )
+        };
+
+        let extra_bytes = extra_rows * total_row_bytes;
+        let extra_dest = &mut buffer[dest_offset..dest_offset + extra_bytes];
         if clear_padding {
+            copy_extra_rows::<true>(extra_dest, total_row_bytes, src_pixels, x_offset, row_bytes);
+        } else {
+            copy_extra_rows::<false>(extra_dest, total_row_bytes, src_pixels, x_offset, row_bytes);
+        }
+        dest_offset += extra_bytes;
+    }
+
+    if clear_padding {
+        buffer[dest_offset..].fill(0);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn copy_common_rows<const CLEAR_PADDING: bool>(
+    dest: &mut [u8],
+    total_row_bytes: usize,
+    left_pixels: &[u8],
+    left_row_bytes: usize,
+    left_start: usize,
+    left_end: usize,
+    right_pixels: &[u8],
+    right_row_bytes: usize,
+    right_start: usize,
+    right_end: usize,
+) {
+    let mut left_src = 0;
+    let mut right_src = 0;
+    for row in dest.chunks_exact_mut(total_row_bytes) {
+        if CLEAR_PADDING {
             row[..left_start].fill(0);
             row[left_end..right_start].fill(0);
             row[right_end..].fill(0);
         }
 
         row[left_start..left_end]
-            .copy_from_slice(&left_card.pixels[left_src..left_src + left_row_bytes]);
+            .copy_from_slice(&left_pixels[left_src..left_src + left_row_bytes]);
         row[right_start..right_end]
-            .copy_from_slice(&right_card.pixels[right_src..right_src + right_row_bytes]);
+            .copy_from_slice(&right_pixels[right_src..right_src + right_row_bytes]);
 
-        dest_offset += total_row_bytes;
         left_src += left_row_bytes;
         right_src += right_row_bytes;
     }
+}
 
-    if left_card.size.height != right_card.size.height {
-        let (src_pixels, x_offset, row_bytes, extra_rows) =
-            if left_card.size.height > right_card.size.height {
-                (
-                    &left_card.pixels[left_src..],
-                    left_x_offset,
-                    left_row_bytes,
-                    (left_card.size.height - right_card.size.height) as usize,
-                )
-            } else {
-                (
-                    &right_card.pixels[right_src..],
-                    right_x_offset,
-                    right_row_bytes,
-                    (right_card.size.height - left_card.size.height) as usize,
-                )
-            };
-
-        for row_idx in 0..extra_rows {
-            let src_start = row_idx * row_bytes;
-            let row = &mut buffer[dest_offset..dest_offset + total_row_bytes];
-            if clear_padding {
-                row[..x_offset].fill(0);
-                row[x_offset + row_bytes..].fill(0);
-            }
-            row[x_offset..x_offset + row_bytes]
-                .copy_from_slice(&src_pixels[src_start..src_start + row_bytes]);
-            dest_offset += total_row_bytes;
+#[inline]
+fn copy_extra_rows<const CLEAR_PADDING: bool>(
+    dest: &mut [u8],
+    total_row_bytes: usize,
+    src_pixels: &[u8],
+    x_offset: usize,
+    row_bytes: usize,
+) {
+    let mut src_start = 0;
+    let x_end = x_offset + row_bytes;
+    for row in dest.chunks_exact_mut(total_row_bytes) {
+        if CLEAR_PADDING {
+            row[..x_offset].fill(0);
+            row[x_end..].fill(0);
         }
-    }
-
-    if clear_padding {
-        buffer[dest_offset..].fill(0);
+        row[x_offset..x_end].copy_from_slice(&src_pixels[src_start..src_start + row_bytes]);
+        src_start += row_bytes;
     }
 }
 
@@ -251,6 +329,7 @@ static POOL_CAP: LazyLock<usize> =
     LazyLock::new(|| thread::available_parallelism().map_or(4, NonZero::get).min(MAX_POOL_BUFFERS));
 static DROP_POOL: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 const MAX_POOL_BUFFERS: usize = 16;
+const MAX_POOLED_BUFFER_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BufferState {
@@ -297,7 +376,7 @@ impl Drop for BufferGuard {
     fn drop(&mut self) {
         let buf = std::mem::take(&mut self.buffer);
         let mut pool = DROP_POOL.lock().unwrap_or_else(PoisonError::into_inner);
-        if pool.len() < *POOL_CAP {
+        if pool.len() < *POOL_CAP && buf.capacity() <= MAX_POOLED_BUFFER_BYTES {
             pool.push(buf);
         }
     }
