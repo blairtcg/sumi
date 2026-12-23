@@ -23,12 +23,45 @@ pub struct RenderRequest {
     pub right_print: Option<u32>,
 }
 
+const MAX_CARD_NAME_BYTES: usize = 128;
+
+fn validate_card_name(field: &str, name: &str) -> Result<()> {
+    if name.is_empty() {
+        return Err(Error::BadRequest(format!("{field} card name cannot be empty")));
+    }
+    if name.len() > MAX_CARD_NAME_BYTES {
+        return Err(Error::BadRequest(format!(
+            "{field} card name exceeds {MAX_CARD_NAME_BYTES} bytes"
+        )));
+    }
+    if name.bytes().any(|b| b.is_ascii_control()) || name.contains("..") || name.contains('\\') {
+        return Err(Error::BadRequest(format!("{field} card name contains invalid characters")));
+    }
+    Ok(())
+}
+
+fn log_render_error(left: &str, right: &str, err: &Error) {
+    match err {
+        Error::Internal(_) | Error::EncodeError(_) => {
+            tracing::error!("render failed\n      left: {left}\n      right: {right}\n      reason: {err}");
+        }
+        Error::Timeout => {
+            tracing::warn!("render timed out\n      left: {left}\n      right: {right}");
+        }
+        Error::Overloaded => {
+            tracing::warn!("render rejected (overloaded)\n      left: {left}\n      right: {right}");
+        }
+        Error::CardNotFound(_) | Error::BadRequest(_) => {
+            tracing::debug!("render failed\n      left: {left}\n      right: {right}\n      reason: {err}");
+        }
+    }
+}
+
 /*
 =============
 handle_render_drop
 =============
 */
-#[tracing::instrument(skip(renderer), fields(left = %request.left, right = %request.right, left_print = request.left_print.unwrap_or(1), right_print = request.right_print.unwrap_or(1)))]
 pub async fn handle_render_drop(
     State(renderer): State<Arc<CardRenderer>>,
     Query(request): Query<RenderRequest>,
@@ -36,12 +69,8 @@ pub async fn handle_render_drop(
     let left = request.left.trim();
     let right = request.right.trim();
 
-    if left.is_empty() {
-        return Err(Error::BadRequest("left card name cannot be empty".to_string()));
-    }
-    if right.is_empty() {
-        return Err(Error::BadRequest("right card name cannot be empty".to_string()));
-    }
+    validate_card_name("left", left)?;
+    validate_card_name("right", right)?;
 
     let left_print = PrintNumber::new(request.left_print.unwrap_or(1));
     let right_print = PrintNumber::new(request.right_print.unwrap_or(1));
@@ -52,17 +81,7 @@ pub async fn handle_render_drop(
         Ok(data) => data,
         Err(err) => {
             renderer.stats.record_failure();
-            // treat timeouts as warnings (system load issues) but other failures as debug info.
-            if matches!(err, Error::Timeout) {
-                tracing::warn!("render timed out\n      left: {}\n      right: {}", left, right);
-            } else {
-                tracing::debug!(
-                    "render failed\n      left: {}\n      right: {}\n      reason: {}",
-                    left,
-                    right,
-                    err
-                );
-            }
+            log_render_error(left, right, &err);
             return Err(err);
         }
     };
