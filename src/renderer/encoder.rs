@@ -1,6 +1,31 @@
-use webpx::{AlphaFilter, EncoderConfig, ImageHint, Preset, Unstoppable};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+use enough::{Stop, StopReason};
+use webpx::{AlphaFilter, EncoderConfig, ImageHint, Preset};
 
 use crate::error::{Error, Result};
+
+#[derive(Clone, Debug)]
+pub(super) struct CancelFlag(Arc<AtomicBool>);
+
+impl CancelFlag {
+    pub(super) fn new() -> Self {
+        Self(Arc::new(AtomicBool::new(false)))
+    }
+
+    pub(super) fn cancel(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Stop for CancelFlag {
+    fn check(&self) -> std::result::Result<(), StopReason> {
+        if self.0.load(Ordering::Relaxed) { Err(StopReason::TimedOut) } else { Ok(()) }
+    }
+}
 
 // Q92 M0 seg4 aq100 af0
 const WEBP_QUALITY: f32 = 92.0;
@@ -18,7 +43,12 @@ encodes the raw canvas RGBA pixels into a compressed webp image for Blair.
 https://docs.rs/webpx/latest/webpx/struct.EncoderConfig.html
 =============
 */
-pub(super) fn encode_webp(width: u32, height: u32, pixel_data: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn encode_webp(
+    width: u32,
+    height: u32,
+    pixel_data: &[u8],
+    cancel: CancelFlag,
+) -> Result<Vec<u8>> {
     let settings = EncoderConfig::new()
         // picture and photo is same here, icon/text bloats size
         .preset(Preset::Picture)
@@ -44,6 +74,6 @@ pub(super) fn encode_webp(width: u32, height: u32, pixel_data: &[u8]) -> Result<
         .segments(WEBP_SEGMENTS);
 
     settings
-        .encode_rgba(pixel_data, width, height, Unstoppable)
+        .encode_rgba(pixel_data, width, height, cancel)
         .map_err(|error| Error::EncodeError(error.to_string()))
 }
