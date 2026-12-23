@@ -113,7 +113,8 @@ impl CardCache {
                 }
                 Flight::Leader(notify) => notify,
             };
-            let _guard = InFlightGuard { in_flight: &self.in_flight, key: Arc::clone(&key), notify };
+            let _guard =
+                InFlightGuard { in_flight: &self.in_flight, key: Arc::clone(&key), notify };
 
             // previous leader may have inserted between our first check and claiming flight
             if let Some(image) = self.get_cached(name) {

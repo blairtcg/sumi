@@ -71,7 +71,9 @@ fn log_overloaded() {
 fn log_render_error(left: &str, right: &str, err: &Error) {
     match err {
         Error::Internal(_) | Error::EncodeError(_) => {
-            tracing::error!("render failed\n      left: {left}\n      right: {right}\n      reason: {err}");
+            tracing::error!(
+                "render failed\n      left: {left}\n      right: {right}\n      reason: {err}"
+            );
         }
         Error::Timeout => {
             tracing::warn!("render timed out\n      left: {left}\n      right: {right}");
@@ -80,7 +82,9 @@ fn log_render_error(left: &str, right: &str, err: &Error) {
             log_overloaded();
         }
         Error::CardNotFound(_) | Error::BadRequest(_) => {
-            tracing::debug!("render failed\n      left: {left}\n      right: {right}\n      reason: {err}");
+            tracing::debug!(
+                "render failed\n      left: {left}\n      right: {right}\n      reason: {err}"
+            );
         }
     }
 }
