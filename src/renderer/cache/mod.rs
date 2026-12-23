@@ -113,8 +113,7 @@ impl CardCache {
                 }
                 Flight::Leader(notify) => notify,
             };
-            let _guard =
-                InFlightGuard { in_flight: &self.in_flight, key: Arc::clone(&key), notify };
+            let _guard = InFlightGuard { in_flight: &self.in_flight, key: Arc::clone(&key), notify };
 
             // previous leader may have inserted between our first check and claiming flight
             if let Some(image) = self.get_cached(name) {
@@ -147,6 +146,7 @@ impl CardCache {
 
         let notify = Arc::new(Notify::new());
         in_flight.insert(Arc::clone(key), Arc::clone(&notify));
+        drop(in_flight);
         Flight::Leader(notify)
     }
 
@@ -155,7 +155,7 @@ impl CardCache {
         tokio::pin!(notified);
         notified.as_mut().enable();
 
-        // recheck after enabling so we never miss a wakeup if the leader just finished
+        // re-check after enabling so we never miss a wakeup if the leader just finished
         let still_running = self
             .in_flight
             .lock()
