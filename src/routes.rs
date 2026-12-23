@@ -1,4 +1,10 @@
-use std::{sync::Arc, time::Instant};
+use std::{
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Instant,
+};
 
 use axum::{
     Json,
@@ -40,25 +46,41 @@ fn validate_card_name(field: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
+const OVERLOAD_LOG_INTERVAL_SECS: u64 = 5;
+static LOG_EPOCH: OnceLock<Instant> = OnceLock::new();
+static LAST_OVERLOAD_LOG_SEC: AtomicU64 = AtomicU64::new(0);
+static OVERLOADED_DROPPED: AtomicU64 = AtomicU64::new(0);
+
+fn log_overloaded() {
+    OVERLOADED_DROPPED.fetch_add(1, Ordering::Relaxed);
+    let now_sec = LOG_EPOCH.get_or_init(Instant::now).elapsed().as_secs();
+    let last_sec = LAST_OVERLOAD_LOG_SEC.load(Ordering::Relaxed);
+
+    if now_sec.saturating_sub(last_sec) >= OVERLOAD_LOG_INTERVAL_SECS
+        && LAST_OVERLOAD_LOG_SEC
+            .compare_exchange(last_sec, now_sec, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+    {
+        let dropped = OVERLOADED_DROPPED.swap(0, Ordering::Relaxed);
+        tracing::warn!(
+            "overloaded: rejected {dropped} requests (throttled every {OVERLOAD_LOG_INTERVAL_SECS}s)"
+        );
+    }
+}
+
 fn log_render_error(left: &str, right: &str, err: &Error) {
     match err {
         Error::Internal(_) | Error::EncodeError(_) => {
-            tracing::error!(
-                "render failed\n      left: {left}\n      right: {right}\n      reason: {err}"
-            );
+            tracing::error!("render failed\n      left: {left}\n      right: {right}\n      reason: {err}");
         }
         Error::Timeout => {
             tracing::warn!("render timed out\n      left: {left}\n      right: {right}");
         }
         Error::Overloaded => {
-            tracing::warn!(
-                "render rejected (overloaded)\n      left: {left}\n      right: {right}"
-            );
+            log_overloaded();
         }
         Error::CardNotFound(_) | Error::BadRequest(_) => {
-            tracing::debug!(
-                "render failed\n      left: {left}\n      right: {right}\n      reason: {err}"
-            );
+            tracing::debug!("render failed\n      left: {left}\n      right: {right}\n      reason: {err}");
         }
     }
 }
