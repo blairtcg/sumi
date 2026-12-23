@@ -36,7 +36,7 @@ async fn main() {
     setup_panic_hook();
 
     let filter =
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("sumi=debug,info"));
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("sumi=info,warn"));
 
     fmt().with_env_filter(filter).event_format(LogFormatter).init();
 
