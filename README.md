@@ -101,6 +101,19 @@ Butteraugli calculates the difference of two images and scores the differences o
 
 </div>
 
+## nvidia flip
+ 
+[FLIP](https://github.com/NVlabs/flip) is Nvidia's difference evaluator that maps where human eyes actually notice errors (card corners, halos, text edges) instead of just spitting out one score.
+ 
+### Results [3]
+ 
+| config                             |         size |   mean flip | p99 flip | max flip |
+| :--------------------------------- | -----------: | ----------: | -------: | -------: |
+| `Q80 M0 seg1 aq85 af0` (legacy)    |     339.5 KB |     0.05784 |   0.2863 |   0.5253 |
+| **`Q92 M0 seg4 aq100 af0` (prod)** | **316.1 KB** | **0.04341** | **0.2299** | **0.5072** |
+
+Our current prod settings cut mean flip by 25% while shrinking the file by 23.4 KB (and drops to `0.0331` at `800x572` / `0.0245` at `400x286` mobile size).
+
 ## Run butteraugli/ssimu2
 
 ```powershell
