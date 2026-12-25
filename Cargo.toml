@@ -17,7 +17,7 @@
   serde              = { version = "1.0.230", features = ["serde_derive"], default-features = false }
   serde_json         = "1.0.157"
   tokio              = { version = "1.54.2", features = ["fs", "rt-multi-thread", "signal", "sync"] }
-  tracing            = { version = "0.1.45", features = ["attributes"], default-features = false }
+  tracing            = { version = "0.1.45", default-features = false }
   tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt"], default-features = false }
   webpx              = { version = "0.4.1", features = ["decode", "encode"], default-features = false }
 
