@@ -92,15 +92,6 @@ Butteraugli calculates the difference of two images and scores the differences o
 | **`Q92 M0 seg4 aq100 af0` (prod)** | **86.163** | **87.411** | **2.345** | **1.379** | **0.00** | **314.9 KB** | **59.4 ms** |
 | `Q92 M0 seg4 aq100 af1` (prev)     |     86.163 |     87.411 |     2.345 |     1.379 |     0.00 |     314.9 KB |     77.0 ms |
 
-<div align="center">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/encoder-pareto.svg">
-  <img src="assets/encoder-pareto-light.svg" alt="ssimulacra2 vs encode time" width="840">
-</picture>
-
-</div>
-
 ## nvidia flip
  
 [FLIP](https://github.com/NVlabs/flip) is Nvidia's difference evaluator that maps where human eyes actually notice errors (card corners, halos, text edges) instead of just spitting out one score.
