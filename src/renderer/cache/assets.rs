@@ -132,6 +132,14 @@ pub(super) fn decode_webp_bytes(path: &Path, file_bytes: &[u8]) -> Result<Arc<Ra
         Error::Internal(format!("failed to decode webp for '{}': {e:?}", path.display()))
     })?;
 
+    // recheck actual size in case the header lied
+    if width == 0 || height == 0 || width > MAX_CARD_DIMENSION || height > MAX_CARD_DIMENSION {
+        return Err(Error::Internal(format!(
+            "card '{}' decoded dimensions {width}x{height} exceed limit ({MAX_CARD_DIMENSION})",
+            path.display()
+        )));
+    }
+
     // if the pixel is fully transparent, zero out the rgb
     // webpx compresses transparent borders into runs of zeroes for free
     for px in pixels.chunks_exact_mut(4) {
