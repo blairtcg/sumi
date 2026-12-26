@@ -75,7 +75,12 @@ async fn main() {
     let listener = match TcpListener::bind((cfg.host.as_str(), cfg.port)).await {
         Ok(l) => l,
         Err(e) => {
-            tracing::error!("sumi failed to bind to {}:{}..\n      reason: {}", cfg.host, cfg.port, e);
+            tracing::error!(
+                "sumi failed to bind to {}:{}..\n      reason: {}",
+                cfg.host,
+                cfg.port,
+                e
+            );
             std::process::exit(1);
         }
     };
