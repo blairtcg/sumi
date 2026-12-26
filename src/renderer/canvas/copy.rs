@@ -1,6 +1,13 @@
 use super::{DropLayout, pool::BufferGuard};
 use crate::renderer::pixels::RawCardImage;
 
+struct CardSlice<'a> {
+    pixels: &'a [u8],
+    row_bytes: usize,
+    start: usize,
+    end: usize,
+}
+
 /*
 =============
 copy_the_cards
@@ -37,40 +44,26 @@ pub(super) fn copy_the_cards(
         buffer[..dest_offset].fill(0);
     }
 
-    let left_start = left_x_offset;
-    let left_end = left_start + left_row_bytes;
-    let right_start = right_x_offset;
-    let right_end = right_start + right_row_bytes;
+    let left = CardSlice {
+        pixels: left_card.pixels(),
+        row_bytes: left_row_bytes,
+        start: left_x_offset,
+        end: left_x_offset + left_row_bytes,
+    };
+    let right = CardSlice {
+        pixels: right_card.pixels(),
+        row_bytes: right_row_bytes,
+        start: right_x_offset,
+        end: right_x_offset + right_row_bytes,
+    };
 
     let common_bytes = common_height * total_row_bytes;
     let common_dest = &mut buffer[dest_offset..dest_offset + common_bytes];
 
     if clear_padding {
-        copy_common_rows::<true>(
-            common_dest,
-            total_row_bytes,
-            left_card.pixels(),
-            left_row_bytes,
-            left_start,
-            left_end,
-            right_card.pixels(),
-            right_row_bytes,
-            right_start,
-            right_end,
-        );
+        copy_common_rows::<true>(common_dest, total_row_bytes, &left, &right);
     } else {
-        copy_common_rows::<false>(
-            common_dest,
-            total_row_bytes,
-            left_card.pixels(),
-            left_row_bytes,
-            left_start,
-            left_end,
-            right_card.pixels(),
-            right_row_bytes,
-            right_start,
-            right_end,
-        );
+        copy_common_rows::<false>(common_dest, total_row_bytes, &left, &right);
     }
 
     dest_offset += common_bytes;
@@ -110,36 +103,29 @@ pub(super) fn copy_the_cards(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 #[inline]
 fn copy_common_rows<const CLEAR_PADDING: bool>(
     dest: &mut [u8],
     total_row_bytes: usize,
-    left_pixels: &[u8],
-    left_row_bytes: usize,
-    left_start: usize,
-    left_end: usize,
-    right_pixels: &[u8],
-    right_row_bytes: usize,
-    right_start: usize,
-    right_end: usize,
+    left: &CardSlice<'_>,
+    right: &CardSlice<'_>,
 ) {
     let mut left_src = 0;
     let mut right_src = 0;
     for row in dest.chunks_exact_mut(total_row_bytes) {
         if CLEAR_PADDING {
-            row[..left_start].fill(0);
-            row[left_end..right_start].fill(0);
-            row[right_end..].fill(0);
+            row[..left.start].fill(0);
+            row[left.end..right.start].fill(0);
+            row[right.end..].fill(0);
         }
 
-        row[left_start..left_end]
-            .copy_from_slice(&left_pixels[left_src..left_src + left_row_bytes]);
-        row[right_start..right_end]
-            .copy_from_slice(&right_pixels[right_src..right_src + right_row_bytes]);
+        row[left.start..left.end]
+            .copy_from_slice(&left.pixels[left_src..left_src + left.row_bytes]);
+        row[right.start..right.end]
+            .copy_from_slice(&right.pixels[right_src..right_src + right.row_bytes]);
 
-        left_src += left_row_bytes;
-        right_src += right_row_bytes;
+        left_src += left.row_bytes;
+        right_src += right.row_bytes;
     }
 }
 
