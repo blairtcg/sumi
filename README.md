@@ -93,9 +93,9 @@ Butteraugli calculates the difference of two images and scores the differences o
 | `Q92 M0 seg4 aq100 af1` (prev)     |     86.163 |     87.411 |     2.345 |     1.379 |     0.00 |     314.9 KB |     77.0 ms |
 
 ## nvidia flip
- 
-[FLIP](https://github.com/NVlabs/flip) is Nvidia's difference evaluator that maps where human eyes actually notice errors (card corners, halos, text edges) instead of just spitting out one score.
- 
+
+[FLIP](https://github.com/NVlabs/flip) is Nvidia's difference evaluator ([paper](https://research.nvidia.com/publication/2020-07_FLIP), by _Pontus Ebelin_, _Tomas Akenine-Möller_, et al.) that maps where human eyes actually notice errors (card corners, halos, text edges) instead of just spitting out one score.
+
 ### Results [3]
  
 | config                             |         size |   mean flip | p99 flip | max flip |
