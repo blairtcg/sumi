@@ -1,6 +1,11 @@
 #[cfg(unix)]
 use std::future::pending;
-use std::{panic, sync::Arc, time::Duration};
+use std::{
+    io::{self, IsTerminal},
+    panic,
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::{Router, routing::get, serve};
 use mimalloc::MiMalloc;
@@ -41,9 +46,10 @@ async fn main() {
     fmt().with_env_filter(filter).event_format(LogFormatter).init();
 
     let welcomer = include_str!("ascii.txt");
+    let (color, reset) = if io::stdout().is_terminal() { (COLOR_SUMI, RESET) } else { ("", "") };
     println!();
     for line in welcomer.lines() {
-        println!("{COLOR_SUMI}{line}{RESET}");
+        println!("{color}{line}{reset}");
     }
 
     let cfg = Config::from_env().unwrap_or_else(|e| {
@@ -66,11 +72,10 @@ async fn main() {
         .route("/render/drop", get(handle_render_drop))
         .with_state(state.clone());
 
-    let addr_str = format!("{}:{}", cfg.host, cfg.port);
-    let listener = match TcpListener::bind(&addr_str).await {
+    let listener = match TcpListener::bind((cfg.host.as_str(), cfg.port)).await {
         Ok(l) => l,
         Err(e) => {
-            tracing::error!("sumi failed to bind to {}..\n      reason: {}", addr_str, e);
+            tracing::error!("sumi failed to bind to {}:{}..\n      reason: {}", cfg.host, cfg.port, e);
             std::process::exit(1);
         }
     };
