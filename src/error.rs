@@ -48,10 +48,7 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let is_overloaded = matches!(self, Self::Overloaded);
         let (status, error_msg) = match self {
-            Self::BadRequest(msg) => {
-                tracing::debug!("bad request rejected: {msg}");
-                (StatusCode::BAD_REQUEST, msg)
-            }
+            Self::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg),
             Self::CardNotFound(_) => (StatusCode::NOT_FOUND, self.to_string()),
             Self::Overloaded => (StatusCode::SERVICE_UNAVAILABLE, self.to_string()),
             Self::Timeout => (StatusCode::GATEWAY_TIMEOUT, self.to_string()),
