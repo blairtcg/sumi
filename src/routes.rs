@@ -48,15 +48,18 @@ fn validate_card_name(field: &str, name: &str) -> Result<()> {
 
 const OVERLOAD_LOG_INTERVAL_SECS: u64 = 5;
 static LOG_EPOCH: OnceLock<Instant> = OnceLock::new();
-static LAST_OVERLOAD_LOG_SEC: AtomicU64 = AtomicU64::new(0);
+// u64::MAX means "never logged yet" so the first overload event logs right away
+static LAST_OVERLOAD_LOG_SEC: AtomicU64 = AtomicU64::new(u64::MAX);
 static OVERLOADED_DROPPED: AtomicU64 = AtomicU64::new(0);
 
 fn log_overloaded() {
     OVERLOADED_DROPPED.fetch_add(1, Ordering::Relaxed);
     let now_sec = LOG_EPOCH.get_or_init(Instant::now).elapsed().as_secs();
     let last_sec = LAST_OVERLOAD_LOG_SEC.load(Ordering::Relaxed);
+    let due =
+        last_sec == u64::MAX || now_sec.saturating_sub(last_sec) >= OVERLOAD_LOG_INTERVAL_SECS;
 
-    if now_sec.saturating_sub(last_sec) >= OVERLOAD_LOG_INTERVAL_SECS
+    if due
         && LAST_OVERLOAD_LOG_SEC
             .compare_exchange(last_sec, now_sec, Ordering::Relaxed, Ordering::Relaxed)
             .is_ok()
@@ -71,9 +74,7 @@ fn log_overloaded() {
 fn log_render_error(left: &str, right: &str, err: &Error) {
     match err {
         Error::Internal(_) | Error::EncodeError(_) => {
-            tracing::error!(
-                "render failed\n      left: {left}\n      right: {right}\n      reason: {err}"
-            );
+            tracing::error!("render failed\n      left: {left}\n      right: {right}\n      reason: {err}");
         }
         Error::Timeout => {
             tracing::warn!("render timed out\n      left: {left}\n      right: {right}");
@@ -82,9 +83,7 @@ fn log_render_error(left: &str, right: &str, err: &Error) {
             log_overloaded();
         }
         Error::CardNotFound(_) | Error::BadRequest(_) => {
-            tracing::debug!(
-                "render failed\n      left: {left}\n      right: {right}\n      reason: {err}"
-            );
+            tracing::debug!("render failed\n      left: {left}\n      right: {right}\n      reason: {err}");
         }
     }
 }
@@ -101,8 +100,13 @@ pub async fn handle_render_drop(
     let left = request.left.trim();
     let right = request.right.trim();
 
-    validate_card_name("left", left)?;
-    validate_card_name("right", right)?;
+    if let Err(err) =
+        validate_card_name("left", left).and_then(|()| validate_card_name("right", right))
+    {
+        renderer.stats.record_error(&err);
+        log_render_error(left, right, &err);
+        return Err(err);
+    }
 
     let left_print = PrintNumber::new(request.left_print.unwrap_or(1));
     let right_print = PrintNumber::new(request.right_print.unwrap_or(1));
@@ -112,7 +116,7 @@ pub async fn handle_render_drop(
     let image_data = match renderer.render_drop(left, right, left_print, right_print).await {
         Ok(data) => data,
         Err(err) => {
-            renderer.stats.record_failure();
+            renderer.stats.record_error(&err);
             log_render_error(left, right, &err);
             return Err(err);
         }
@@ -137,7 +141,7 @@ handle_metrics
 pub async fn handle_metrics(State(renderer): State<Arc<CardRenderer>>) -> impl IntoResponse {
     let uptime = renderer.start_time.elapsed().as_secs();
     let successful = renderer.stats.successful_renders();
-    let failed = renderer.stats.failed_renders();
+    let errors = renderer.stats.error_counts();
     let total_bytes = renderer.stats.total_image_bytes();
     let total_time_ms = renderer.stats.total_render_time_ms();
 
@@ -151,7 +155,14 @@ pub async fn handle_metrics(State(renderer): State<Arc<CardRenderer>>) -> impl I
         "service": { "name": "sumi", "version": env!("CARGO_PKG_VERSION"), "uptime_seconds": uptime },
         "stats": {
             "successful_renders": successful,
-            "failed_renders": failed,
+            "failed_renders": errors.total(),
+            "errors": {
+                "bad_requests": errors.bad_requests,
+                "not_found": errors.not_found,
+                "overloaded": errors.overloaded,
+                "timeouts": errors.timeouts,
+                "internal_errors": errors.internal_errors
+            },
             "total_image_data_sent_bytes": total_bytes,
             "average_render_time_ms": avg_render_time_ms,
             "average_file_size_bytes": avg_file_size_bytes
