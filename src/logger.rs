@@ -1,4 +1,8 @@
-use std::fmt;
+use std::{
+    fmt,
+    io::{self, IsTerminal},
+    sync::LazyLock,
+};
 
 use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::{
@@ -22,6 +26,8 @@ const COLOR_WARN: &str = rgb!(255, 180, 162);
 const COLOR_FAIL: &str = rgb!(239, 35, 60);
 const COLOR_TEXT: &str = rgb!(226, 226, 226);
 const RESET: &str = "\x1b[0m";
+
+static USE_COLOR: LazyLock<bool> = LazyLock::new(|| io::stdout().is_terminal());
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct LogFormatter;
@@ -48,8 +54,10 @@ where
             Level::ERROR => (COLOR_FAIL, "fail "),
         };
 
-        write!(writer, "{color}{label}{RESET} {COLOR_TEXT}")?;
+        let (color, text, reset) = if *USE_COLOR { (color, COLOR_TEXT, RESET) } else { ("", "", "") };
+
+        write!(writer, "{color}{label}{reset} {text}")?;
         context.field_format().format_fields(writer.by_ref(), event)?;
-        writeln!(writer, "{RESET}")
+        writeln!(writer, "{reset}")
     }
 }
