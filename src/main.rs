@@ -1,6 +1,7 @@
 #[cfg(unix)]
 use std::future::pending;
 use std::{
+    env,
     io::{self, IsTerminal},
     panic,
     sync::Arc,
@@ -18,7 +19,12 @@ use sumi::{
 #[cfg(unix)]
 use tokio::signal::unix::{SignalKind, signal as unix_signal};
 use tokio::{net::TcpListener, signal, time::timeout};
-use tracing_subscriber::{EnvFilter, fmt};
+use tracing_subscriber::{
+    filter::{LevelFilter, Targets},
+    fmt,
+    layer::SubscriberExt,
+    util::SubscriberInitExt,
+};
 
 // we use microsoft mimalloc as it handles memory better
 // it will only help when tokio is running multi threads
@@ -40,10 +46,14 @@ async fn main() {
 
     setup_panic_hook();
 
-    let filter =
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("sumi=info,warn"));
+    let filter = env::var("RUST_LOG").ok().and_then(|s| s.parse::<Targets>().ok()).unwrap_or_else(
+        || Targets::new().with_default(LevelFilter::WARN).with_target("sumi", LevelFilter::INFO),
+    );
 
-    fmt().with_env_filter(filter).event_format(LogFormatter).init();
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(fmt::layer().event_format(LogFormatter))
+        .init();
 
     let welcomer = include_str!("ascii.txt");
     let (color, reset) = if io::stdout().is_terminal() { (COLOR_SUMI, RESET) } else { ("", "") };
@@ -75,12 +85,7 @@ async fn main() {
     let listener = match TcpListener::bind((cfg.host.as_str(), cfg.port)).await {
         Ok(l) => l,
         Err(e) => {
-            tracing::error!(
-                "sumi failed to bind to {}:{}..\n      reason: {}",
-                cfg.host,
-                cfg.port,
-                e
-            );
+            tracing::error!("sumi failed to bind to {}:{}..\n      reason: {}", cfg.host, cfg.port, e);
             std::process::exit(1);
         }
     };
