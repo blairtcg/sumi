@@ -12,14 +12,36 @@ use axum::{
     http::{StatusCode, header},
     response::IntoResponse,
 };
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     error::{Error, Result},
-    metrics::{ImageBytes, RenderDurationMs},
+    metrics::{ErrorCounts, ImageBytes, RenderDurationMs},
     renderer::{CardRenderer, PrintNumber},
 };
+
+#[derive(Serialize)]
+struct MetricsResponse {
+    service: ServiceInfo,
+    stats: StatsInfo,
+}
+
+#[derive(Serialize)]
+struct ServiceInfo {
+    name: &'static str,
+    version: &'static str,
+    uptime_seconds: u64,
+}
+
+#[derive(Serialize)]
+struct StatsInfo {
+    successful_renders: u64,
+    failed_renders: u64,
+    errors: ErrorCounts,
+    total_image_data_sent_bytes: u64,
+    average_render_time_ms: f64,
+    average_file_size_bytes: f64,
+}
 
 #[derive(Debug, Deserialize)]
 pub struct RenderRequest {
@@ -74,9 +96,7 @@ fn log_overloaded() {
 fn log_render_error(left: &str, right: &str, err: &Error) {
     match err {
         Error::Internal(_) | Error::EncodeError(_) => {
-            tracing::error!(
-                "render failed\n      left: {left}\n      right: {right}\n      reason: {err}"
-            );
+            tracing::error!("render failed\n      left: {left}\n      right: {right}\n      reason: {err}");
         }
         Error::Timeout => {
             tracing::warn!("render timed out\n      left: {left}\n      right: {right}");
@@ -85,9 +105,7 @@ fn log_render_error(left: &str, right: &str, err: &Error) {
             log_overloaded();
         }
         Error::CardNotFound(_) | Error::BadRequest(_) => {
-            tracing::debug!(
-                "render failed\n      left: {left}\n      right: {right}\n      reason: {err}"
-            );
+            tracing::debug!("render failed\n      left: {left}\n      right: {right}\n      reason: {err}");
         }
     }
 }
@@ -155,23 +173,21 @@ pub async fn handle_metrics(State(renderer): State<Arc<CardRenderer>>) -> impl I
     let avg_file_size_bytes =
         if successful > 0 { total_bytes as f64 / successful as f64 } else { 0.0 };
 
-    let json_resp = Json(json!({
-        "service": { "name": "sumi", "version": env!("CARGO_PKG_VERSION"), "uptime_seconds": uptime },
-        "stats": {
-            "successful_renders": successful,
-            "failed_renders": errors.total(),
-            "errors": {
-                "bad_requests": errors.bad_requests,
-                "not_found": errors.not_found,
-                "overloaded": errors.overloaded,
-                "timeouts": errors.timeouts,
-                "internal_errors": errors.internal_errors
-            },
-            "total_image_data_sent_bytes": total_bytes,
-            "average_render_time_ms": avg_render_time_ms,
-            "average_file_size_bytes": avg_file_size_bytes
-        }
-    }));
+    let json_resp = Json(MetricsResponse {
+        service: ServiceInfo {
+            name: "sumi",
+            version: env!("CARGO_PKG_VERSION"),
+            uptime_seconds: uptime,
+        },
+        stats: StatsInfo {
+            successful_renders: successful,
+            failed_renders: errors.total(),
+            errors,
+            total_image_data_sent_bytes: total_bytes,
+            average_render_time_ms: avg_render_time_ms,
+            average_file_size_bytes: avg_file_size_bytes,
+        },
+    });
 
     (StatusCode::OK, json_resp).into_response()
 }
