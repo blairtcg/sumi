@@ -1,5 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use serde::Serialize;
+
 use crate::error::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,7 +10,7 @@ pub struct ImageBytes(pub u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RenderDurationMs(pub u64);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ErrorCounts {
     pub bad_requests: u64,
     pub not_found: u64,
