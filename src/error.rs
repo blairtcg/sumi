@@ -1,11 +1,19 @@
-use std::fmt::{Display, Formatter, Result as FmtResult};
+use std::{
+    borrow::Cow,
+    fmt::{Display, Formatter, Result as FmtResult},
+};
 
 use axum::{
     Json,
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use serde_json::json;
+use serde::Serialize;
+
+#[derive(Serialize)]
+struct ErrorBody<'a> {
+    error: &'a str,
+}
 
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -47,17 +55,20 @@ impl IntoResponse for Error {
     #[inline(never)]
     fn into_response(self) -> Response {
         let is_overloaded = matches!(self, Self::Overloaded);
-        let (status, error_msg) = match self {
-            Self::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg),
-            Self::CardNotFound(_) => (StatusCode::NOT_FOUND, self.to_string()),
-            Self::Overloaded => (StatusCode::SERVICE_UNAVAILABLE, self.to_string()),
-            Self::Timeout => (StatusCode::GATEWAY_TIMEOUT, self.to_string()),
+        let (status, error_msg): (StatusCode, Cow<'static, str>) = match self {
+            Self::BadRequest(msg) => (StatusCode::BAD_REQUEST, Cow::Owned(msg)),
+            Self::CardNotFound(_) => (StatusCode::NOT_FOUND, Cow::Owned(self.to_string())),
+            Self::Overloaded => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Cow::Borrowed("server overloaded, retry shortly"),
+            ),
+            Self::Timeout => (StatusCode::GATEWAY_TIMEOUT, Cow::Borrowed("render timed out")),
             Self::Internal(_) | Self::EncodeError(_) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, "internal rendering error".to_string())
+                (StatusCode::INTERNAL_SERVER_ERROR, Cow::Borrowed("internal rendering error"))
             }
         };
 
-        let body = Json(json!({ "error": error_msg }));
+        let body = Json(ErrorBody { error: &error_msg });
         if is_overloaded {
             return (status, [(header::RETRY_AFTER, "1")], body).into_response();
         }
