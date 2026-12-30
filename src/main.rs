@@ -46,9 +46,10 @@ async fn main() {
 
     setup_panic_hook();
 
-    let filter = env::var("RUST_LOG").ok().and_then(|s| s.parse::<Targets>().ok()).unwrap_or_else(
-        || Targets::new().with_default(LevelFilter::WARN).with_target("sumi", LevelFilter::INFO),
-    );
+    let filter =
+        env::var("RUST_LOG").ok().and_then(|s| s.parse::<Targets>().ok()).unwrap_or_else(|| {
+            Targets::new().with_default(LevelFilter::WARN).with_target("sumi", LevelFilter::INFO)
+        });
 
     tracing_subscriber::registry()
         .with(filter)
@@ -85,7 +86,12 @@ async fn main() {
     let listener = match TcpListener::bind((cfg.host.as_str(), cfg.port)).await {
         Ok(l) => l,
         Err(e) => {
-            tracing::error!("sumi failed to bind to {}:{}..\n      reason: {}", cfg.host, cfg.port, e);
+            tracing::error!(
+                "sumi failed to bind to {}:{}..\n      reason: {}",
+                cfg.host,
+                cfg.port,
+                e
+            );
             std::process::exit(1);
         }
     };

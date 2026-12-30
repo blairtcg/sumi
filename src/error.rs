@@ -58,10 +58,9 @@ impl IntoResponse for Error {
         let (status, error_msg): (StatusCode, Cow<'static, str>) = match self {
             Self::BadRequest(msg) => (StatusCode::BAD_REQUEST, Cow::Owned(msg)),
             Self::CardNotFound(_) => (StatusCode::NOT_FOUND, Cow::Owned(self.to_string())),
-            Self::Overloaded => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Cow::Borrowed("server overloaded, retry shortly"),
-            ),
+            Self::Overloaded => {
+                (StatusCode::SERVICE_UNAVAILABLE, Cow::Borrowed("server overloaded, retry shortly"))
+            }
             Self::Timeout => (StatusCode::GATEWAY_TIMEOUT, Cow::Borrowed("render timed out")),
             Self::Internal(_) | Self::EncodeError(_) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, Cow::Borrowed("internal rendering error"))

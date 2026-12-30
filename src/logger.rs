@@ -54,7 +54,8 @@ where
             Level::ERROR => (COLOR_FAIL, "fail "),
         };
 
-        let (color, text, reset) = if *USE_COLOR { (color, COLOR_TEXT, RESET) } else { ("", "", "") };
+        let (color, text, reset) =
+            if *USE_COLOR { (color, COLOR_TEXT, RESET) } else { ("", "", "") };
 
         write!(writer, "{color}{label}{reset} {text}")?;
         context.field_format().format_fields(writer.by_ref(), event)?;
