@@ -153,8 +153,9 @@ struct ClippedGlyph {
     draw_y: i32,
 }
 
-#[inline]
+// x_start < x_end is checked above ^^ so x_end - x_start is always positive
 #[allow(clippy::cast_sign_loss)]
+#[inline]
 fn clip_glyph(
     letter: &Letter,
     pos: Point,
@@ -198,38 +199,75 @@ fn lookup_letter(b: u8) -> Option<&'static Letter> {
     }
 }
 
+// llvm turns constant / 255 into a multiply shift
 #[inline]
-fn blend_pixel(pixel: &mut [u8], glyph: GlyphPixel, pass_kind: PassKind) {
+const fn div255(value: u32) -> u8 {
+    ((value + 127) / 255) as u8
+}
+
+#[inline]
+fn blend_pixel<const IS_FOREGROUND: bool>(pixel: &mut [u8], glyph: GlyphPixel) {
     if glyph.fg_a == 0 {
         return;
     }
 
-    let is_foreground = pass_kind == PassKind::Foreground;
-
-    if is_foreground && glyph.fg_a == 255 {
+    if IS_FOREGROUND && glyph.fg_a == 255 {
         pixel.copy_from_slice(&[255, 255, 255, 255]);
         return;
     }
 
-    // llvm already turns constant / 255 into a multiple shift, so no slow div here.
-    // + 127 rounds to nearest and matches the old bitshift trick for all 0..=65025.
     let fg_a = u32::from(glyph.fg_a);
     let inv_a = u32::from(glyph.inv_a);
 
-    if is_foreground {
+    let [r, g, b, a] = pixel else {
+        return;
+    };
+
+    if IS_FOREGROUND {
         // result = background * (1 - alpha) + foreground * alpha (white = 255)
-        let blend = |bg: u8| -> u8 { (fg_a + (u32::from(bg) * inv_a + 127) / 255) as u8 };
-        pixel[0] = blend(pixel[0]);
-        pixel[1] = blend(pixel[1]);
-        pixel[2] = blend(pixel[2]);
-        pixel[3] = blend(pixel[3]);
+        let blend = |bg: u8| -> u8 { (fg_a + u32::from(div255(u32::from(bg) * inv_a))) as u8 };
+        *r = blend(*r);
+        *g = blend(*g);
+        *b = blend(*b);
+        *a = blend(*a);
     } else {
         // darken the background behind the shadow glyph.
-        let darken = |bg: u8| -> u8 { ((u32::from(bg) * inv_a + 127) / 255) as u8 };
-        pixel[0] = darken(pixel[0]);
-        pixel[1] = darken(pixel[1]);
-        pixel[2] = darken(pixel[2]);
-        pixel[3] = (fg_a + (u32::from(pixel[3]) * inv_a + 127) / 255) as u8;
+        let darken = |bg: u8| -> u8 { div255(u32::from(bg) * inv_a) };
+        *r = darken(*r);
+        *g = darken(*g);
+        *b = darken(*b);
+        *a = (fg_a + u32::from(div255(u32::from(*a) * inv_a))) as u8;
+    }
+}
+
+// clip_glyph guarantees y_start/x_start >= 0 and draw_y + y_start, draw_x + x_start >= 0
+#[allow(clippy::cast_sign_loss)]
+#[inline]
+fn draw_glyph_rows<const IS_FOREGROUND: bool>(
+    canvas_buf: &mut [u8],
+    canvas_row_bytes: usize,
+    glyph_pass: &[GlyphPixel],
+    letter_w: usize,
+    clip: &ClippedGlyph,
+) {
+    let row_count = (clip.y_end - clip.y_start) as usize;
+    let canvas_start_row = (clip.draw_y + clip.y_start) as usize;
+    let canvas_start_col = (clip.draw_x + clip.x_start) as usize;
+    let span_bytes = clip.width * 4;
+
+    let mut canvas_pixel_start = canvas_start_row * canvas_row_bytes + canvas_start_col * 4;
+    let mut letter_pixel_start = (clip.y_start as usize) * letter_w + (clip.x_start as usize);
+
+    for _ in 0..row_count {
+        let target_pixels = &mut canvas_buf[canvas_pixel_start..canvas_pixel_start + span_bytes];
+        let letter_row = &glyph_pass[letter_pixel_start..letter_pixel_start + clip.width];
+
+        for (pixel, glyph) in target_pixels.chunks_exact_mut(4).zip(letter_row.iter()) {
+            blend_pixel::<IS_FOREGROUND>(pixel, *glyph);
+        }
+
+        canvas_pixel_start += canvas_row_bytes;
+        letter_pixel_start += letter_w;
     }
 }
 
@@ -238,7 +276,6 @@ fn blend_pixel(pixel: &mut [u8], glyph: GlyphPixel, pass_kind: PassKind) {
 draw_pass
 =============
 */
-#[allow(clippy::cast_sign_loss)]
 fn draw_pass(
     canvas_width: u32,
     canvas_height: u32,
@@ -247,9 +284,10 @@ fn draw_pass(
     mut pos: Point,
     pass_kind: PassKind,
 ) {
+    // DropLayout caps canvas dimensions at 4096 so cast_signed cannot wrap
     let canvas_width_i32 = canvas_width.cast_signed();
     let canvas_height_i32 = canvas_height.cast_signed();
-    let row_stride_px = canvas_width as usize;
+    let canvas_row_bytes = (canvas_width as usize) * 4;
 
     for &byte in print_number {
         let Some(letter) = lookup_letter(byte) else {
@@ -262,26 +300,28 @@ fn draw_pass(
         };
 
         let letter_w = usize::from(letter.width);
-        let glyph_pass = match pass_kind {
-            PassKind::AmbientShadow => &letter.ambient_shadow_pass,
-            PassKind::ContactShadow => &letter.contact_shadow_pass,
-            PassKind::Foreground => &letter.white_pass,
-        };
-
-        for draw_y_offset in clip.y_start..clip.y_end {
-            let canvas_row_idx = (clip.draw_y + draw_y_offset) as usize;
-            let canvas_col_idx = (clip.draw_x + clip.x_start) as usize;
-            let canvas_pixel_start = (canvas_row_idx * row_stride_px + canvas_col_idx) * 4;
-
-            let letter_pixel_start = (draw_y_offset as usize) * letter_w + (clip.x_start as usize);
-
-            let target_pixels =
-                &mut canvas_buf[canvas_pixel_start..canvas_pixel_start + clip.width * 4];
-            let letter_row = &glyph_pass[letter_pixel_start..letter_pixel_start + clip.width];
-
-            for (pixel, glyph) in target_pixels.chunks_exact_mut(4).zip(letter_row.iter()) {
-                blend_pixel(pixel, *glyph, pass_kind);
-            }
+        match pass_kind {
+            PassKind::AmbientShadow => draw_glyph_rows::<false>(
+                canvas_buf,
+                canvas_row_bytes,
+                &letter.ambient_shadow_pass,
+                letter_w,
+                &clip,
+            ),
+            PassKind::ContactShadow => draw_glyph_rows::<false>(
+                canvas_buf,
+                canvas_row_bytes,
+                &letter.contact_shadow_pass,
+                letter_w,
+                &clip,
+            ),
+            PassKind::Foreground => draw_glyph_rows::<true>(
+                canvas_buf,
+                canvas_row_bytes,
+                &letter.white_pass,
+                letter_w,
+                &clip,
+            ),
         }
 
         pos.x += i32::from(letter.advance_width);
@@ -292,7 +332,7 @@ fn draw_pass(
 =============
 measure_print_number
 
-measures how many padding is needed for the card's print numbers.
+measures how much padding is needed for the card's print numbers.
 =============
 */
 #[inline]
