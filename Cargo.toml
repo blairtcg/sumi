@@ -19,7 +19,7 @@
   tracing            = { version = "0.1.45", default-features = false }
   tracing-subscriber = { version = "0.3.24", features = ["fmt", "registry"], default-features = false }
   # 0.5.x requires MSRV 1.89+
-  webpx              = { version = "0.4.1", features = ["decode", "encode"], default-features = false }
+  webpx              = { version = "0.5.1", features = ["decode", "encode"], default-features = false }
 
 [features]
   default            = []
