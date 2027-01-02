@@ -26,7 +26,7 @@ jobs:
 
     - name: Install rust
       run: rustup toolchain install nightly
-      
+
     - name: Cache rust environment
       uses: Swatinem/rust-cache@v2
 
@@ -42,19 +42,33 @@ jobs:
         echo "generated cards.txt"
         cat cards.txt
 
-    - name: Start sumi and run benchmark
+    - name: Run A/B benchmark (old vs direct decode)
       env:
         CARDS_DIR: "assets"
         PORT: 6767
         RUST_LOG: info
       run: |
-        ./target/release/sumi > sumi.log 2>&1 &
-        SUMI_PID=$!
-        sleep 3
-        wrk -t4 -c4 -d10s -s benchmark.lua http://localhost:6767
-        echo -e "\n\n\n"
-        wrk -t4 -c100 -d30s --timeout 10s -s benchmark.lua http://localhost:6767
-        kill $SUMI_PID || true
-        echo -e "\n"
-        cat sumi.log
-  
+        run_mode() {
+          local label="$1"
+          local flag="$2"
+          echo "========================================"
+          echo "MODE: $label (DECODE_INTO=$flag)"
+          echo "========================================"
+          DECODE_INTO="$flag" ./target/release/sumi > "sumi_${flag}.log" 2>&1 &
+          local pid=$!
+          sleep 3
+          wrk -t2 -c4 -d3s -s benchmark.lua http://localhost:6767 > /dev/null
+          echo "--- c4 (15s) ---"
+          wrk -t4 -c4 -d15s --latency -s benchmark.lua http://localhost:6767
+          echo ""
+          echo "--- c16 (15s) ---"
+          wrk -t4 -c16 -d15s --latency -s benchmark.lua http://localhost:6767
+          kill "$pid" || true
+          wait "$pid" 2>/dev/null || true
+          echo ""
+          cat "sumi_${flag}.log"
+          echo ""
+        }
+
+        run_mode "OLD (decode_rgba_raw + copy)" 0
+        run_mode "NEW (decode_rgba_into)" 1
