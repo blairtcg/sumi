@@ -1,25 +1,15 @@
-use std::{
-    num::NonZero,
-    sync::{LazyLock, Mutex, PoisonError},
-    thread,
-};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 const MAX_POOL_BUFFERS: usize = 16;
 const MAX_POOLED_BUFFER_BYTES: usize = 16 * 1024 * 1024;
 
 static POOL_CAP: LazyLock<usize> =
-    LazyLock::new(|| thread::available_parallelism().map_or(4, NonZero::get).min(MAX_POOL_BUFFERS));
+    LazyLock::new(|| crate::renderer::cpu_cores().min(MAX_POOL_BUFFERS));
 static DROP_POOL: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BufferState {
-    Fresh,
-    Reused,
-}
 
 pub(super) struct BufferGuard {
     buffer: Vec<u8>,
-    state: BufferState,
+    reused: bool,
 }
 
 impl BufferGuard {
@@ -28,16 +18,16 @@ impl BufferGuard {
         let mut buffer =
             DROP_POOL.lock().unwrap_or_else(PoisonError::into_inner).pop().unwrap_or_default();
         if buffer.len() == required_len {
-            return Self { buffer, state: BufferState::Reused };
+            return Self { buffer, reused: true };
         }
         buffer.clear();
         buffer.resize(required_len, 0);
-        Self { buffer, state: BufferState::Fresh }
+        Self { buffer, reused: false }
     }
 
     #[inline]
-    pub(super) fn needs_padding_clear(&self) -> bool {
-        self.state == BufferState::Reused
+    pub(super) const fn needs_padding_clear(&self) -> bool {
+        self.reused
     }
 
     #[inline]
