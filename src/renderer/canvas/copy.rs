@@ -10,7 +10,7 @@ struct CardSlice<'a> {
 
 /*
 =============
-copy_the_cards
+copy_cards
 
 copies both cards into the canvas in a single go.
 since we write both cards to the destination row while it is cached in the CPU -
@@ -18,7 +18,7 @@ it'll avoid sweeping through the big boy buffer twice and will mitigate cache mi
 =============
 */
 #[inline]
-pub(super) fn copy_the_cards(
+pub(super) fn copy_cards(
     canvas: &mut BufferGuard,
     left_card: &RawCardImage,
     right_card: &RawCardImage,
@@ -37,8 +37,6 @@ pub(super) fn copy_the_cards(
 
     let common_height = (left_size.height.min(right_size.height)) as usize;
     let mut dest_offset = (layout.card_y as usize) * total_row_bytes;
-    let mut left_src = 0;
-    let mut right_src = 0;
 
     if clear_padding {
         buffer[..dest_offset].fill(0);
@@ -60,28 +58,22 @@ pub(super) fn copy_the_cards(
     let common_bytes = common_height * total_row_bytes;
     let common_dest = &mut buffer[dest_offset..dest_offset + common_bytes];
 
-    if clear_padding {
-        copy_common_rows::<true>(common_dest, total_row_bytes, &left, &right);
-    } else {
-        copy_common_rows::<false>(common_dest, total_row_bytes, &left, &right);
-    }
+    copy_common_rows(common_dest, total_row_bytes, &left, &right, clear_padding);
 
     dest_offset += common_bytes;
-    left_src += common_height * left_row_bytes;
-    right_src += common_height * right_row_bytes;
 
     if left_size.height != right_size.height {
         let (src_pixels, x_offset, row_bytes, extra_rows) = if left_size.height > right_size.height
         {
             (
-                &left_card.pixels()[left_src..],
+                &left_card.pixels()[common_height * left_row_bytes..],
                 left_x_offset,
                 left_row_bytes,
                 (left_size.height - right_size.height) as usize,
             )
         } else {
             (
-                &right_card.pixels()[right_src..],
+                &right_card.pixels()[common_height * right_row_bytes..],
                 right_x_offset,
                 right_row_bytes,
                 (right_size.height - left_size.height) as usize,
@@ -90,30 +82,36 @@ pub(super) fn copy_the_cards(
 
         let extra_bytes = extra_rows * total_row_bytes;
         let extra_dest = &mut buffer[dest_offset..dest_offset + extra_bytes];
-        if clear_padding {
-            copy_extra_rows::<true>(extra_dest, total_row_bytes, src_pixels, x_offset, row_bytes);
-        } else {
-            copy_extra_rows::<false>(extra_dest, total_row_bytes, src_pixels, x_offset, row_bytes);
-        }
+        copy_extra_rows(
+            extra_dest,
+            total_row_bytes,
+            src_pixels,
+            x_offset,
+            row_bytes,
+            clear_padding,
+        );
         dest_offset += extra_bytes;
     }
 
     if clear_padding {
         buffer[dest_offset..].fill(0);
     }
+
+    debug_assert_eq!(dest_offset + (layout.card_y as usize) * total_row_bytes, buffer.len());
 }
 
 #[inline]
-fn copy_common_rows<const CLEAR_PADDING: bool>(
+fn copy_common_rows(
     dest: &mut [u8],
     total_row_bytes: usize,
     left: &CardSlice<'_>,
     right: &CardSlice<'_>,
+    clear_padding: bool,
 ) {
     let mut left_src = 0;
     let mut right_src = 0;
     for row in dest.chunks_exact_mut(total_row_bytes) {
-        if CLEAR_PADDING {
+        if clear_padding {
             row[..left.start].fill(0);
             row[left.end..right.start].fill(0);
             row[right.end..].fill(0);
@@ -130,17 +128,18 @@ fn copy_common_rows<const CLEAR_PADDING: bool>(
 }
 
 #[inline]
-fn copy_extra_rows<const CLEAR_PADDING: bool>(
+fn copy_extra_rows(
     dest: &mut [u8],
     total_row_bytes: usize,
     src_pixels: &[u8],
     x_offset: usize,
     row_bytes: usize,
+    clear_padding: bool,
 ) {
     let mut src_start = 0;
     let x_end = x_offset + row_bytes;
     for row in dest.chunks_exact_mut(total_row_bytes) {
-        if CLEAR_PADDING {
+        if clear_padding {
             row[..x_offset].fill(0);
             row[x_end..].fill(0);
         }
