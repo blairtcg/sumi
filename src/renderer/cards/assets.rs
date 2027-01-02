@@ -1,14 +1,8 @@
 use std::{collections::HashMap, fs, path::Path, sync::Arc};
 
-use crate::{
-    error::{Error, Result},
-    renderer::{
-        canvas::{MAX_CARD_HEIGHT, MAX_CARD_WIDTH},
-        pixels::{CARD_HEIGHT, CARD_WIDTH, RawCardImage, Size},
-    },
-};
+use crate::error::{Error, Result};
 
-const MAX_CARD_FILE_BYTES: u64 = 16 * 1024 * 1024;
+pub(super) const MAX_CARD_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(super) fn scan_cards_dir(
     base_dir: &Path,
@@ -85,46 +79,4 @@ pub(super) async fn read_card_webp(path: &Path) -> Result<Vec<u8>> {
     tokio::fs::read(path)
         .await
         .map_err(|e| Error::Internal(format!("failed to open file '{}': {e}", path.display())))
-}
-
-pub(super) fn decode_webp_bytes(path: &Path, file_bytes: &[u8]) -> Result<RawCardImage> {
-    let limits = webpx::Limits::default()
-        .with_max_input_bytes(MAX_CARD_FILE_BYTES)
-        .with_max_width(MAX_CARD_WIDTH)
-        .with_max_height(MAX_CARD_HEIGHT);
-    let (mut pixels, width, height) = webpx::Decoder::new(file_bytes)
-        .and_then(|dec| {
-            dec.config(webpx::DecoderConfig::default().limits(limits)).decode_rgba_raw()
-        })
-        .map_err(|e| {
-            Error::Internal(format!("failed to decode webp for '{}': {e:?}", path.display()))
-        })?;
-
-    // webpx::Limits apply max width/height, only guard against zero
-    if width == 0 || height == 0 {
-        return Err(Error::Internal(format!(
-            "card '{}' decoded empty dimensions {width}x{height}",
-            path.display()
-        )));
-    }
-
-    // if the pixel is fully transparent, zero out the rgb
-    // webpx compresses transparent borders into runs of zeroes for free
-    for px in pixels.chunks_exact_mut(4) {
-        if px[3] == 0 {
-            px.fill(0);
-        }
-    }
-
-    // still render cards with the wrong size, for now warn it so we catch any wrong cards being used
-    if width != CARD_WIDTH || height != CARD_HEIGHT {
-        tracing::warn!(
-            "card '{}' dimension is {}x{} (expected {CARD_WIDTH}x{CARD_HEIGHT})",
-            path.display(),
-            width,
-            height
-        );
-    }
-
-    RawCardImage::try_new(Size::new(width, height), pixels)
 }
