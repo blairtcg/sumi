@@ -3,13 +3,17 @@ name: Benchmark sumi
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   benchmark:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
-    - name: Show specs
-      run: |
+      - name: Show specs
+        run: |
           echo "CPU ------"
           lscpu
           echo ""
@@ -22,53 +26,66 @@ jobs:
           echo "os version ------"
           cat /etc/os-release
 
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-    - name: Install rust
-      run: rustup toolchain install nightly
+      - name: Install Rust
+        run: rustup default stable
 
-    - name: Cache rust environment
-      uses: Swatinem/rust-cache@v2
+      - name: Cache Rust environment
+        uses: Swatinem/rust-cache@v2
 
-    - name: Install wrk
-      run: sudo apt-get update && sudo apt-get install -y wrk
+      - name: Install wrk
+        run: sudo apt-get update && sudo apt-get install -y wrk
 
-    - name: Build sumi
-      run: cargo +nightly build --release
+      - name: Build sumi
+        run: cargo build --release
 
-    - name: Make cards.txt from assets folder
-      run: |
-        find assets -name "*.webp" | sed 's|assets/||' | sed 's|\.webp||' > cards.txt
-        echo "generated cards.txt"
-        cat cards.txt
+      - name: Make cards.txt from assets folder
+        run: |
+          find assets -name "*.webp" | sed 's|assets/||' | sed 's|\.webp||' > cards.txt
+          echo "generated cards.txt"
+          cat cards.txt
 
-    - name: Run A/B benchmark (old vs direct decode)
-      env:
-        CARDS_DIR: "assets"
-        PORT: 6767
-        RUST_LOG: info
-      run: |
-        run_mode() {
-          local label="$1"
-          local flag="$2"
-          echo "========================================"
-          echo "MODE: $label (DECODE_INTO=$flag)"
-          echo "========================================"
-          DECODE_INTO="$flag" ./target/release/sumi > "sumi_${flag}.log" 2>&1 &
-          local pid=$!
-          sleep 3
-          wrk -t2 -c4 -d3s -s benchmark.lua http://localhost:6767 > /dev/null
-          echo "--- c4 (15s) ---"
-          wrk -t4 -c4 -d15s --latency -s benchmark.lua http://localhost:6767
+      - name: Start sumi and run benchmark
+        env:
+          CARDS_DIR: "assets"
+          PORT: 6767
+          RUST_LOG: info
+        run: |
+          set -e
+          CORES=$(nproc)
+          QUEUE_CAP=$((CORES * 4))
+
+          ./target/release/sumi > sumi.log 2>&1 &
+          SUMI_PID=$!
+          trap 'kill "$SUMI_PID" 2>/dev/null || true; wait "$SUMI_PID" 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:6767/health > /dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:6767/health > /dev/null
+
+          # warm page cache, font, and canvas pool before measuring
+          wrk -t2 -c"$CORES" -d3s -s benchmark.lua http://127.0.0.1:6767 > /dev/null
+
+          {
+            echo "### Benchmark (${CORES} vCPU, queue cap ${QUEUE_CAP})"
+            echo '```text'
+            echo "--- c${CORES} (15s, 1x cores) ---"
+            wrk -t"$CORES" -c"$CORES" -d15s --latency -s benchmark.lua http://127.0.0.1:6767
+            echo ""
+            echo "--- c${QUEUE_CAP} (15s, queue cap) ---"
+            wrk -t"$CORES" -c"$QUEUE_CAP" -d15s --latency -s benchmark.lua http://127.0.0.1:6767
+            echo ""
+            echo "--- metrics ---"
+            curl -fsS http://127.0.0.1:6767/metrics
+            echo ""
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
           echo ""
-          echo "--- c16 (15s) ---"
-          wrk -t4 -c16 -d15s --latency -s benchmark.lua http://localhost:6767
-          kill "$pid" || true
-          wait "$pid" 2>/dev/null || true
-          echo ""
-          cat "sumi_${flag}.log"
-          echo ""
-        }
-
-        run_mode "OLD (decode_rgba_raw + copy)" 0
-        run_mode "NEW (decode_rgba_into)" 1
+          cat sumi.log
+  
