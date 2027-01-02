@@ -14,7 +14,7 @@ impl Config {
         let defaults = Self::default();
         let cards_dir = env::var("CARDS_DIR").map_or(defaults.cards_dir, PathBuf::from);
 
-        if cards_dir.as_os_str().is_empty() || cards_dir.to_string_lossy().trim().is_empty() {
+        if cards_dir.to_string_lossy().trim().is_empty() {
             return Err(Error::Internal("CARDS_DIR cannot be empty".to_string()));
         }
 
@@ -29,8 +29,8 @@ impl Config {
             return Err(Error::Internal("PORT must be between 1 and 65535".to_string()));
         }
 
-        let host = env::var("HOST").unwrap_or(defaults.host);
-        if host.trim().is_empty() {
+        let host = env::var("HOST").unwrap_or(defaults.host).trim().to_string();
+        if host.is_empty() {
             return Err(Error::Internal("HOST cannot be empty".to_string()));
         }
 
