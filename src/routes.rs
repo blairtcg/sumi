@@ -72,7 +72,8 @@ struct OverloadLog {
     dropped: u64,
 }
 
-static OVERLOAD_LOG: Mutex<OverloadLog> = Mutex::new(OverloadLog { last_logged: None, dropped: 0 });
+static OVERLOAD_LOG: Mutex<OverloadLog> =
+    Mutex::new(OverloadLog { last_logged: None, dropped: 0 });
 
 fn log_overloaded() {
     let mut log = OVERLOAD_LOG.lock().unwrap_or_else(PoisonError::into_inner);
@@ -114,7 +115,7 @@ fn log_render_error(left: &str, right: &str, err: &Error) {
 }
 
 fn parse_print_number(field: &str, card: &str, raw: Option<u32>) -> PrintNumber {
-    let value = raw.unwrap_or(u32::from(PrintNumber::MIN));
+    let value = raw.unwrap_or_else(|| u32::from(PrintNumber::MIN));
     if !(u32::from(PrintNumber::MIN)..=u32::from(PrintNumber::MAX)).contains(&value) {
         tracing::warn!(
             "{field} print {value} for '{card}' outside {}..={}, clamping",
