@@ -1,6 +1,6 @@
 mod pool;
 
-use std::{env, path::Path, sync::OnceLock, time::Instant};
+use std::{path::Path, time::Instant};
 
 use pool::BufferGuard;
 
@@ -147,46 +147,6 @@ fn clear_padding_strips(buffer: &mut [u8], left_size: Size, right_size: Size, la
     debug_assert_eq!(offset + (layout.card_y as usize) * total_row_bytes, buffer.len());
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ClearTransparentMode {
-    Scalar,
-    U32,
-    Off,
-}
-
-fn clear_transparent_mode() -> ClearTransparentMode {
-    static MODE: OnceLock<ClearTransparentMode> = OnceLock::new();
-    *MODE.get_or_init(|| match env::var("CLEAR_TRANSPARENT").as_deref() {
-        Ok(v) if v.eq_ignore_ascii_case("u32") => ClearTransparentMode::U32,
-        Ok(v) if v.eq_ignore_ascii_case("off") => ClearTransparentMode::Off,
-        _ => ClearTransparentMode::Scalar,
-    })
-}
-
-pub(in crate::renderer) fn clear_transparent_label() -> &'static str {
-    match clear_transparent_mode() {
-        ClearTransparentMode::Scalar => "scalar",
-        ClearTransparentMode::U32 => "u32",
-        ClearTransparentMode::Off => "off",
-    }
-}
-
-fn clear_transparent_row_scalar(row: &mut [u8]) {
-    for px in row.chunks_exact_mut(4) {
-        if px[3] == 0 {
-            px.fill(0);
-        }
-    }
-}
-
-fn clear_transparent_row_u32(row: &mut [u8]) {
-    for px in row.chunks_exact_mut(4) {
-        let word = u32::from_ne_bytes([px[0], px[1], px[2], px[3]]);
-        let mask = u32::from(px[3] != 0).wrapping_neg();
-        px.copy_from_slice(&(word & mask).to_ne_bytes());
-    }
-}
-
 fn decode_card_into(
     path: &Path,
     decoder: webpx::Decoder<'_>,
@@ -196,28 +156,13 @@ fn decode_card_into(
     canvas_width: u32,
 ) -> Result<()> {
     let stride = canvas_width * 4;
-    let stride_usize = stride as usize;
-    let start = (card_y as usize) * stride_usize + (card_x as usize) * 4;
-    let (dw, dh) = decoder
+    let start = (card_y as usize) * (stride as usize) + (card_x as usize) * 4;
+    decoder
         .config(webpx::DecoderConfig::default().limits(card_limits()))
         .decode_rgba_into(&mut canvas[start..], stride)
         .map_err(|e| {
             Error::Internal(format!("failed to decode webp for '{}': {e:?}", path.display()))
         })?;
-
-    let mode = clear_transparent_mode();
-    if mode != ClearTransparentMode::Off {
-        let row_bytes = (dw as usize) * 4;
-        for row in 0..dh as usize {
-            let row_start = start + row * stride_usize;
-            let row_slice = &mut canvas[row_start..row_start + row_bytes];
-            match mode {
-                ClearTransparentMode::Scalar => clear_transparent_row_scalar(row_slice),
-                ClearTransparentMode::U32 => clear_transparent_row_u32(row_slice),
-                ClearTransparentMode::Off => {}
-            }
-        }
-    }
 
     Ok(())
 }
