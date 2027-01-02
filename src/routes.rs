@@ -72,8 +72,7 @@ struct OverloadLog {
     dropped: u64,
 }
 
-static OVERLOAD_LOG: Mutex<OverloadLog> =
-    Mutex::new(OverloadLog { last_logged: None, dropped: 0 });
+static OVERLOAD_LOG: Mutex<OverloadLog> = Mutex::new(OverloadLog { last_logged: None, dropped: 0 });
 
 fn log_overloaded() {
     let mut log = OVERLOAD_LOG.lock().unwrap_or_else(PoisonError::into_inner);
