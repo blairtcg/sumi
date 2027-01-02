@@ -1,5 +1,5 @@
-mod cards;
 mod canvas;
+mod cards;
 mod encoder;
 mod pixels;
 mod print;
@@ -12,8 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub use cards::CardLoader;
 use canvas::create_drop_image;
+pub use cards::CardLoader;
 use encoder::CancelFlag;
 use print::init_font;
 use tokio::{

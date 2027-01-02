@@ -32,7 +32,7 @@ struct PrintFont {
 
 impl PrintFont {
     #[inline]
-    fn get(&self, b: u8) -> Option<&PrintChar> {
+    const fn get(&self, b: u8) -> Option<&PrintChar> {
         match b {
             b'#' => Some(&self.hash),
             b'0'..=b'9' => Some(&self.digits[(b - b'0') as usize]),
@@ -292,7 +292,7 @@ fn draw_pass(
                 &clip,
             ),
             PassKind::Foreground => {
-                draw_glyph_rows::<true>(canvas_buf, canvas_row_bytes, &ch.white_pass, ch_w, &clip)
+                draw_glyph_rows::<true>(canvas_buf, canvas_row_bytes, &ch.white_pass, ch_w, &clip);
             }
         }
 
