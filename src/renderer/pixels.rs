@@ -31,16 +31,15 @@ impl Size {
     }
 }
 
-// pixels uncompressed rgba image
-// this will act as a container that will replace our previous image::RgbaImage
+// raw rgba pixels so we can avoid use of the rust image crate
 #[derive(Clone, PartialEq, Eq)]
 pub struct RawCardImage {
     size: Size,
-    pixels: Box<[u8]>,
+    pixels: Vec<u8>,
 }
 
 impl RawCardImage {
-    pub fn try_new(size: Size, pixels: Box<[u8]>) -> Result<Self> {
+    pub fn try_new(size: Size, pixels: Vec<u8>) -> Result<Self> {
         let expected_len = (size.width as usize)
             .checked_mul(size.height as usize)
             .and_then(|px| px.checked_mul(4))
