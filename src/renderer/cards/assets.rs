@@ -2,7 +2,7 @@ use std::{collections::HashMap, fs, path::Path, sync::Arc};
 
 use crate::error::{Error, Result};
 
-pub(super) const MAX_CARD_FILE_BYTES: u64 = 16 * 1024 * 1024;
+pub(in crate::renderer) const MAX_CARD_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(super) fn scan_cards_dir(
     base_dir: &Path,
