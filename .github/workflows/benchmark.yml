@@ -37,8 +37,12 @@ jobs:
       - name: Install wrk
         run: sudo apt-get update && sudo apt-get install -y wrk
 
-      - name: Build sumi
-        run: cargo build --release
+      - name: Build sumi (SSE2 and SSE4.1+AVX2)
+        run: |
+          cargo build --release
+          cp target/release/sumi ./sumi_sse2
+          cargo build --release --features simd
+          cp target/release/sumi ./sumi_avx2
 
       - name: Make cards.txt from assets folder
         run: |
@@ -69,9 +73,10 @@ jobs:
 
           run_mode() {
             local LABEL="$1"
-            local MODE="$2"
+            local BIN="$2"
+            local TAG="$3"
 
-            CLEAR_TRANSPARENT="$MODE" ./target/release/sumi > "sumi_${MODE}.log" 2>&1 &
+            "$BIN" > "sumi_${TAG}.log" 2>&1 &
             SUMI_PID=$!
 
             for i in $(seq 1 30); do
@@ -82,14 +87,13 @@ jobs:
             done
             curl -fsS http://127.0.0.1:6767/health > /dev/null
 
-            # capture one deterministic drop to verify byte size and sha256 match
             curl -fsSG \
               --data-urlencode "left=${CARD_A}" \
               --data-urlencode "right=${CARD_B}" \
               --data-urlencode "left_print=42" \
               --data-urlencode "right_print=77" \
               http://127.0.0.1:6767/render/drop \
-              -o "drop_${MODE}.webp"
+              -o "drop_${TAG}.webp"
 
             # warm page cache, font, and canvas pool before measuring
             wrk -t2 -c"$CORES" -d3s -s benchmark.lua http://127.0.0.1:6767 > /dev/null
@@ -97,7 +101,7 @@ jobs:
             {
               echo "### ${LABEL} (${CORES} vCPU, queue cap ${QUEUE_CAP})"
               echo '```text'
-              echo "sample drop: $(wc -c < "drop_${MODE}.webp") bytes | sha256 $(sha256sum "drop_${MODE}.webp" | awk '{print $1}')"
+              echo "sample drop: $(wc -c < "drop_${TAG}.webp") bytes | sha256 $(sha256sum "drop_${TAG}.webp" | awk '{print $1}')"
               echo ""
               echo "--- c${CORES} (15s, 1x cores) ---"
               wrk -t"$CORES" -c"$CORES" -d15s --latency -s benchmark.lua http://127.0.0.1:6767
@@ -113,29 +117,20 @@ jobs:
 
             cleanup
             echo ""
-            cat "sumi_${MODE}.log"
+            cat "sumi_${TAG}.log"
             echo ""
           }
 
-          run_mode "BASELINE: scalar px[3] == 0 zeroing" "scalar"
-          run_mode "U32: branchless masked word zeroing" "u32"
-          run_mode "OFF: rely on libwebp exact=0 cleanup" "off"
+          run_mode "OLD: libwebp-sys 0.14.5 (SSE2 default)" ./sumi_sse2 sse2
+          run_mode "NEW: libwebp-sys 0.14.5 (SSE4.1 + AVX2)" ./sumi_avx2 avx2
 
           {
             echo "### Byte comparison"
             echo '```text'
-            echo "scalar: $(wc -c < drop_scalar.webp) bytes"
-            echo "u32:    $(wc -c < drop_u32.webp) bytes"
-            echo "off:    $(wc -c < drop_off.webp) bytes"
-            if cmp -s drop_scalar.webp drop_u32.webp; then
-              echo "scalar vs u32: IDENTICAL"
+            if cmp -s drop_sse2.webp drop_avx2.webp; then
+              echo "IDENTICAL output bytes ($(wc -c < drop_avx2.webp) bytes)"
             else
-              echo "scalar vs u32: DIFFERENT"
-            fi
-            if cmp -s drop_scalar.webp drop_off.webp; then
-              echo "scalar vs off: IDENTICAL"
-            else
-              echo "scalar vs off: DIFFERENT"
+              echo "DIFFERENT output bytes: sse2=$(wc -c < drop_sse2.webp) vs avx2=$(wc -c < drop_avx2.webp)"
             fi
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
