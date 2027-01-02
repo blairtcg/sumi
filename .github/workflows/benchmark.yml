@@ -71,7 +71,7 @@ jobs:
             local LABEL="$1"
             local MODE="$2"
 
-            ENCODE_MODE="$MODE" ./target/release/sumi > "sumi_${MODE}.log" 2>&1 &
+            CLEAR_TRANSPARENT="$MODE" ./target/release/sumi > "sumi_${MODE}.log" 2>&1 &
             SUMI_PID=$!
 
             for i in $(seq 1 30); do
@@ -117,16 +117,25 @@ jobs:
             echo ""
           }
 
-          run_mode "OLD: webpx (use_argb=1 + to_vec)" "argb"
-          run_mode "NEW: libwebp-sys (use_argb=0 + direct Vec writer)" "yuv"
+          run_mode "BASELINE: scalar px[3] == 0 zeroing" "scalar"
+          run_mode "U32: branchless masked word zeroing" "u32"
+          run_mode "OFF: rely on libwebp exact=0 cleanup" "off"
 
           {
             echo "### Byte comparison"
             echo '```text'
-            if cmp -s drop_argb.webp drop_yuv.webp; then
-              echo "IDENTICAL output bytes ($(wc -c < drop_yuv.webp) bytes)"
+            echo "scalar: $(wc -c < drop_scalar.webp) bytes"
+            echo "u32:    $(wc -c < drop_u32.webp) bytes"
+            echo "off:    $(wc -c < drop_off.webp) bytes"
+            if cmp -s drop_scalar.webp drop_u32.webp; then
+              echo "scalar vs u32: IDENTICAL"
             else
-              echo "DIFFERENT output bytes: argb=$(wc -c < drop_argb.webp) vs yuv=$(wc -c < drop_yuv.webp)"
+              echo "scalar vs u32: DIFFERENT"
+            fi
+            if cmp -s drop_scalar.webp drop_off.webp; then
+              echo "scalar vs off: IDENTICAL"
+            else
+              echo "scalar vs off: DIFFERENT"
             fi
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
