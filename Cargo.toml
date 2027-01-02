@@ -1,51 +1,31 @@
 [package]
-  name    = "sumi"
-  version = "1.6.0"
-  edition = "2024"
+  name         = "sumi"
+  version      = "1.6.0"
+  edition      = "2024"
   rust-version = "1.87"
 
 [dependencies]
   axum               = { version = "0.8.9", features = ["http1", "json", "query", "tokio"], default-features = false }
-  # pinned these as it introduces breaking ZenPsyAPI changes and requires MSRV 1.89+
-  butteraugli        = { version = "=0.9.3", optional = true } 
-  enough             = "0.4"
-  fast-ssim2         = { version = "=0.9.1", optional = true }
+  enough             = "0.4.5"
   fontdue            = { version = "0.9.5", default-features = false }
-  imgref             = { version = "1.12.3", optional = true }
   mimalloc           = "3.7.3"
-  rgb                = { version = "0.8.53", optional = true }
   serde              = { version = "1.0.230", features = ["serde_derive"], default-features = false }
-  tokio              = { version = "1.54.2", features = ["fs", "rt-multi-thread", "signal", "sync"] }
+  tokio              = { version = "1.55.1", features = ["fs", "rt-multi-thread", "signal", "sync"] }
   tracing            = { version = "0.1.45", default-features = false }
   tracing-subscriber = { version = "0.3.24", features = ["fmt", "registry"], default-features = false }
-  # 0.5.x requires MSRV 1.89+
+  # webpx v0.5.1 introduces breaking changes and requires MSRV 1.89+
   webpx              = { version = "0.4.1", features = ["decode", "encode"], default-features = false }
-
-[features]
-  default            = []
-  butteraugli        = ["dep:butteraugli", "dep:imgref", "dep:rgb"]
-  ssimulacra2        = ["dep:fast-ssim2", "dep:rgb"]
 
 [[bin]]
   name = "sumi"
   path = "src/main.rs"
-
-[[bin]]
-  name = "butteraugli"
-  path = "src/bin/butteraugli.rs"
-  required-features = ["butteraugli"]
-
-[[bin]]
-  name = "ssimulacra2"
-  path = "src/bin/ssimulacra2.rs"
-  required-features = ["ssimulacra2"]
 
 [profile.release]
   lto           = "fat"
   opt-level     = 3
   codegen-units = 1
   panic         = "unwind"
-  strip         = "symbols"  
+  strip         = "symbols"
 
 [profile.dev]
   debug = "line-tables-only"
