@@ -1,9 +1,6 @@
 use std::{
-    sync::{
-        Arc, OnceLock,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Instant,
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
 };
 
 use axum::{
@@ -62,35 +59,38 @@ fn validate_card_name(field: &str, name: &str) -> Result<()> {
             "{field} card name exceeds {MAX_CARD_NAME_BYTES} bytes"
         )));
     }
-    if name.bytes().any(|b| b.is_ascii_control()) || name.contains("..") || name.contains('\\') {
+    if name.bytes().any(|b| b.is_ascii_control()) {
         return Err(Error::BadRequest(format!("{field} card name contains invalid characters")));
     }
     Ok(())
 }
 
-const OVERLOAD_LOG_INTERVAL_SECS: u64 = 5;
-static LOG_EPOCH: OnceLock<Instant> = OnceLock::new();
-// u64::MAX means "never logged yet" so the first overload event logs right away
-static LAST_OVERLOAD_LOG_SEC: AtomicU64 = AtomicU64::new(u64::MAX);
-static OVERLOADED_DROPPED: AtomicU64 = AtomicU64::new(0);
+const OVERLOAD_LOG_INTERVAL: Duration = Duration::from_secs(5);
+
+struct OverloadLog {
+    last_logged: Option<Instant>,
+    dropped: u64,
+}
+
+static OVERLOAD_LOG: Mutex<OverloadLog> =
+    Mutex::new(OverloadLog { last_logged: None, dropped: 0 });
 
 fn log_overloaded() {
-    OVERLOADED_DROPPED.fetch_add(1, Ordering::Relaxed);
-    let now_sec = LOG_EPOCH.get_or_init(Instant::now).elapsed().as_secs();
-    let last_sec = LAST_OVERLOAD_LOG_SEC.load(Ordering::Relaxed);
-    let due =
-        last_sec == u64::MAX || now_sec.saturating_sub(last_sec) >= OVERLOAD_LOG_INTERVAL_SECS;
+    let mut log = OVERLOAD_LOG.lock().unwrap_or_else(PoisonError::into_inner);
+    log.dropped += 1;
 
-    if due
-        && LAST_OVERLOAD_LOG_SEC
-            .compare_exchange(last_sec, now_sec, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok()
-    {
-        let dropped = OVERLOADED_DROPPED.swap(0, Ordering::Relaxed);
-        tracing::warn!(
-            "overloaded: rejected {dropped} requests (throttled every {OVERLOAD_LOG_INTERVAL_SECS}s)"
-        );
+    if log.last_logged.is_some_and(|t| t.elapsed() < OVERLOAD_LOG_INTERVAL) {
+        return;
     }
+
+    let dropped = std::mem::take(&mut log.dropped);
+    log.last_logged = Some(Instant::now());
+    drop(log);
+
+    tracing::warn!(
+        "overloaded: rejected {dropped} requests (throttled every {}s)",
+        OVERLOAD_LOG_INTERVAL.as_secs()
+    );
 }
 
 fn log_render_error(left: &str, right: &str, err: &Error) {
@@ -114,11 +114,19 @@ fn log_render_error(left: &str, right: &str, err: &Error) {
     }
 }
 
-/*
-=============
-handle_render_drop
-=============
-*/
+fn parse_print_number(field: &str, card: &str, raw: Option<u32>) -> PrintNumber {
+    let value = raw.unwrap_or(u32::from(PrintNumber::MIN));
+    if !(u32::from(PrintNumber::MIN)..=u32::from(PrintNumber::MAX)).contains(&value) {
+        tracing::warn!(
+            "{field} print {value} for '{card}' outside {}..={}, clamping",
+            PrintNumber::MIN,
+            PrintNumber::MAX
+        );
+    }
+    // clamp prints to 1..=999 instead of returning 400
+    PrintNumber::new(value)
+}
+
 pub async fn handle_render_drop(
     State(renderer): State<Arc<CardRenderer>>,
     Query(request): Query<RenderRequest>,
@@ -134,8 +142,8 @@ pub async fn handle_render_drop(
         return Err(err);
     }
 
-    let left_print = PrintNumber::new(request.left_print.unwrap_or(1));
-    let right_print = PrintNumber::new(request.right_print.unwrap_or(1));
+    let left_print = parse_print_number("left", left, request.left_print);
+    let right_print = parse_print_number("right", right, request.right_print);
 
     let start = Instant::now();
 
@@ -149,20 +157,14 @@ pub async fn handle_render_drop(
     };
 
     let elapsed = start.elapsed();
-    let bytes_sent = image_data.len();
-    let image_bytes = bytes_sent as u64;
-    let render_ms = elapsed.as_millis() as u64;
-
-    renderer.stats.record_success(ImageBytes(image_bytes), RenderDurationMs(render_ms));
+    renderer.stats.record_success(
+        ImageBytes(image_data.len() as u64),
+        RenderDurationMs(elapsed.as_millis() as u64),
+    );
 
     Ok((StatusCode::OK, [(header::CONTENT_TYPE, "image/webp")], image_data).into_response())
 }
 
-/*
-=============
-handle_metrics
-=============
-*/
 #[allow(clippy::unused_async)]
 pub async fn handle_metrics(State(renderer): State<Arc<CardRenderer>>) -> impl IntoResponse {
     let uptime = renderer.start_time.elapsed().as_secs();
