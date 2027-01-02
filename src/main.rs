@@ -26,30 +26,30 @@ use tracing_subscriber::{
     util::SubscriberInitExt,
 };
 
-// we use microsoft mimalloc as it handles memory better
-// it will only help when tokio is running multi threads
+// mimalloc avoids glibc malloc slowdowns when lots of threads allocate at once
 // https://github.com/purpleprotocol/mimalloc_rust
 // https://github.com/microsoft/mimalloc
 // https://www.microsoft.com/en-us/research/wp-content/uploads/2019/06/mimalloc-tr-v1.pdf
 #[global_allocator]
 static ALLOC: MiMalloc = MiMalloc;
 
-/*
-=============
-main
-=============
-*/
 #[tokio::main]
 async fn main() {
     const COLOR_SUMI: &str = "\x1b[38;2;255;180;162m";
     const RESET: &str = "\x1b[0m";
+    const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 
     setup_panic_hook();
 
-    let filter =
-        env::var("RUST_LOG").ok().and_then(|s| s.parse::<Targets>().ok()).unwrap_or_else(|| {
-            Targets::new().with_default(LevelFilter::WARN).with_target("sumi", LevelFilter::INFO)
-        });
+    let default_filter =
+        || Targets::new().with_default(LevelFilter::WARN).with_target("sumi", LevelFilter::INFO);
+    let filter = match env::var("RUST_LOG") {
+        Ok(raw) => raw.parse::<Targets>().unwrap_or_else(|e| {
+            eprintln!("warn: invalid RUST_LOG '{raw}' ({e}, using default filter");
+            default_filter()
+        }),
+        Err(_) => default_filter(),
+    };
 
     tracing_subscriber::registry()
         .with(filter)
@@ -102,21 +102,14 @@ async fn main() {
     }
 
     tracing::info!("sumi is going to sleep, finishing tasks..");
-    if timeout(Duration::from_secs(10), state.wait_for_tasks_to_finish()).await.is_ok() {
+    if timeout(SHUTDOWN_TIMEOUT, state.wait_for_tasks_to_finish()).await.is_ok() {
         tracing::info!("sumi is sleeping.. zZz");
     } else {
         tracing::error!("sumi refused to sleep in time.. pulling the blanket anyway!");
     }
 }
 
-/*
-=============
-setup_panic_hook
-
-sets up a panic hook so we can format sys errors cleanly
-as unexpected panics will give long unformatted backtraces.
-=============
-*/
+// routes panics through LogFormatter instead of Rust's default stderr dump
 fn setup_panic_hook() {
     panic::set_hook(Box::new(|info| {
         let msg = if let Some(s) = info.payload().downcast_ref::<&str>() {
