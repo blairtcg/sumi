@@ -7,7 +7,7 @@
 [dependencies]
   axum               = { version = "0.8.9", features = ["http1", "json", "query", "tokio"], default-features = false }
   fontdue            = { version = "0.9.5", default-features = false }
-  libwebp-sys        = "0.14.4"
+  libwebp-sys        = "0.14.5"
   mimalloc           = "3.7.3"
   serde              = { version = "1.0.230", features = ["serde_derive"], default-features = false }
   tokio              = { version = "1.55.1", features = ["fs", "rt-multi-thread", "signal", "sync"] }
@@ -19,6 +19,9 @@
 [[bin]]
   name = "sumi"
   path = "src/main.rs"
+
+[features]
+  simd = ["libwebp-sys/sse41", "libwebp-sys/avx2"]
 
 [profile.release]
   lto           = "fat"
