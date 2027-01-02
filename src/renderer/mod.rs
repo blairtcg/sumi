@@ -1,4 +1,4 @@
-mod cache;
+mod cards;
 mod canvas;
 mod encoder;
 mod pixels;
@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub use cache::CardCache;
+pub use cards::CardLoader;
 use canvas::create_drop_image;
 use encoder::CancelFlag;
 use print::init_font;
@@ -28,7 +28,7 @@ use crate::{
     metrics::Metrics,
 };
 
-const TIMEOUT_SECONDS: u64 = 10;
+const RENDER_TIMEOUT: Duration = Duration::from_secs(10);
 const MIN_ENCODE_BUDGET: Duration = Duration::from_millis(150);
 const QUEUE_MULTIPLIER: usize = 4;
 
@@ -59,14 +59,17 @@ PrintNumber
 The card print number between #1 and #999.
 =============
 */
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PrintNumber(u16);
 
 impl PrintNumber {
+    pub const MIN: u16 = 1;
+    pub const MAX: u16 = 999;
+
     #[must_use]
     #[inline]
     pub fn new(val: u32) -> Self {
-        Self(val.clamp(1, 999) as u16)
+        Self(val.clamp(u32::from(Self::MIN), u32::from(Self::MAX)) as u16)
     }
 
     #[must_use]
@@ -74,6 +77,11 @@ impl PrintNumber {
     pub const fn value(self) -> u16 {
         self.0
     }
+}
+
+// fallback to 4 if os won't report core count
+fn cpu_cores() -> usize {
+    thread::available_parallelism().map_or(4, NonZero::get)
 }
 
 /*
@@ -85,7 +93,7 @@ Handles card image renders using dedicated CPU thread pool.
 */
 #[derive(Debug)]
 pub struct CardRenderer {
-    card_cache: CardCache,
+    card_loader: CardLoader,
     pub start_time: Instant,
     pub stats: Metrics,
     cpu_semaphore: Arc<Semaphore>,
@@ -94,21 +102,14 @@ pub struct CardRenderer {
 }
 
 impl CardRenderer {
-    /*
-    =============
-    new
-    =============
-    */
     pub fn new(cards_directory: impl AsRef<Path>) -> Result<Self> {
-        // fallback to 4 if os won't report core count
-        let cores = thread::available_parallelism().map_or(4, NonZero::get);
-        let decode_permits = (cores / 2).max(1);
+        let cores = cpu_cores();
         let queue_permits = cores.saturating_mul(QUEUE_MULTIPLIER).max(1);
         tracing::info!("sumi woke up with [{cores} cpu cores]");
         init_font();
 
         Ok(Self {
-            card_cache: CardCache::with_decode_permits(cards_directory.as_ref(), decode_permits)?,
+            card_loader: CardLoader::new(cards_directory)?,
             start_time: Instant::now(),
             stats: Metrics::default(),
             cpu_semaphore: Arc::new(Semaphore::new(cores)),
@@ -117,11 +118,6 @@ impl CardRenderer {
         })
     }
 
-    /*
-    =============
-    wait_for_tasks_to_finish
-    =============
-    */
     pub async fn wait_for_tasks_to_finish(&self) {
         let active_tasks =
             self.total_permits.saturating_sub(self.cpu_semaphore.available_permits());
@@ -129,15 +125,10 @@ impl CardRenderer {
             tracing::info!("finishing {} active tasks..", active_tasks);
         }
         let _cpu_permits = self.cpu_semaphore.acquire_many(self.total_permits as u32).await;
-        self.card_cache.wait_for_decodes().await;
+        self.card_loader.wait_for_decodes().await;
         tracing::info!("all active tasks finished!");
     }
 
-    /*
-    =============
-    render_drop
-    =============
-    */
     #[allow(clippy::significant_drop_tightening)]
     pub async fn render_drop(
         &self,
@@ -149,15 +140,17 @@ impl CardRenderer {
         let _queue_permit =
             self.queue_semaphore.clone().try_acquire_owned().map_err(|_| Error::Overloaded)?;
 
-        let deadline = TokioInstant::now() + Duration::from_secs(TIMEOUT_SECONDS);
+        let deadline = TokioInstant::now() + RENDER_TIMEOUT;
 
         // load/decode cards before getting a CPU render permit so cold disk I/O
         // does not hold render slots idle and starve hot cache requests.
+        let decode_start = Instant::now();
         let (left_card, right_card) = timeout_at(deadline, async {
-            try_join!(self.card_cache.get(left_card_name), self.card_cache.get(right_card_name))
+            try_join!(self.card_loader.get(left_card_name), self.card_loader.get(right_card_name))
         })
         .await
         .map_err(|_| Error::Timeout)??;
+        tracing::debug!("decode={:.2}ms", decode_start.elapsed().as_secs_f64() * 1000.0);
 
         let permit = timeout_at(deadline, self.cpu_semaphore.clone().acquire_owned())
             .await
