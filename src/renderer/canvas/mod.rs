@@ -1,17 +1,16 @@
-mod copy;
 mod pool;
 
 use std::{path::Path, time::Instant};
 
-use copy::copy_cards;
 use pool::BufferGuard;
 
 use crate::{
     error::{Error, Result},
     renderer::{
         PrintNumber,
+        cards::MAX_CARD_FILE_BYTES,
         encoder::{CancelFlag, encode_webp},
-        pixels::{CARD_HEIGHT, CARD_WIDTH, Point, RawCardImage, Size},
+        pixels::{CARD_HEIGHT, CARD_WIDTH, Point, Size},
         print::{TEXT_SIZE, draw_print_number, measure_print_number, ref_number_width},
     },
 };
@@ -20,13 +19,10 @@ use crate::{
 const PRINT_RIGHT_MARGIN: i32 = 190;
 const PADDING_BETWEEN_CARDS: u32 = 20;
 const PRINT_BOTTOM_MARGIN: i32 = 80;
-const MAX_CARD_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 const MAX_CANVAS_DIMENSION: u32 = 4096;
-pub(in crate::renderer) const MAX_CARD_WIDTH: u32 =
-    (MAX_CANVAS_DIMENSION - PADDING_BETWEEN_CARDS * 3) / 2;
-pub(in crate::renderer) const MAX_CARD_HEIGHT: u32 =
-    MAX_CANVAS_DIMENSION - PADDING_BETWEEN_CARDS * 2;
+const MAX_CARD_WIDTH: u32 = (MAX_CANVAS_DIMENSION - PADDING_BETWEEN_CARDS * 3) / 2;
+const MAX_CARD_HEIGHT: u32 = MAX_CANVAS_DIMENSION - PADDING_BETWEEN_CARDS * 2;
 
 const _: () = {
     assert!(MAX_CANVAS_DIMENSION <= i32::MAX.cast_unsigned());
@@ -46,7 +42,7 @@ struct DropLayout {
 }
 
 impl DropLayout {
-    fn for_sizes(left_size: Size, right_size: Size) -> Result<Self> {
+    fn for_cards(left_size: Size, right_size: Size) -> Result<Self> {
         let width = left_size
             .width
             .checked_add(right_size.width)
@@ -77,10 +73,6 @@ impl DropLayout {
             card_y: PADDING_BETWEEN_CARDS,
         })
     }
-
-    fn for_cards(left_card: &RawCardImage, right_card: &RawCardImage) -> Result<Self> {
-        Self::for_sizes(left_card.size(), right_card.size())
-    }
 }
 
 fn card_limits() -> webpx::Limits {
@@ -103,10 +95,12 @@ fn parse_card_header<'a>(path: &Path, bytes: &'a [u8]) -> Result<(webpx::Decoder
     }
     if width > MAX_CARD_WIDTH || height > MAX_CARD_HEIGHT {
         return Err(Error::Internal(format!(
-            "card '{}' dimensions {width}x{height} exceed limit ({MAX_CARD_WIDTH}x{MAX_CARD_HEIGHT})",
+            "card '{}' dimensions {width}x{height} exceed limit \
+             ({MAX_CARD_WIDTH}x{MAX_CARD_HEIGHT})",
             path.display()
         )));
     }
+    // still render cards with the wrong size, just warn so bad exports get caught
     if width != CARD_WIDTH || height != CARD_HEIGHT {
         tracing::warn!(
             "card '{}' dimension is {width}x{height} (expected {CARD_WIDTH}x{CARD_HEIGHT})",
@@ -176,7 +170,8 @@ fn decode_card_into(
             Error::Internal(format!("failed to decode webp for '{}': {e:?}", path.display()))
         })?;
 
-    // zero rgb under alpha=0 in place
+    // if the pixel is fully transparent, zero out the rgb
+    // webpx compresses transparent borders into runs of zeroes for free
     let row_bytes = (dw as usize) * 4;
     for row in 0..dh as usize {
         let row_start = start + row * stride_usize;
@@ -190,7 +185,14 @@ fn decode_card_into(
     Ok(())
 }
 
-pub(in crate::renderer) fn create_drop_image_from_webp(
+/*
+=============
+create_drop_image
+
+decodes both webp cards straight into the pooled canvas buffer and adds print numbers.
+=============
+*/
+pub(in crate::renderer) fn create_drop_image(
     left_path: &Path,
     left_bytes: &[u8],
     right_path: &Path,
@@ -203,9 +205,10 @@ pub(in crate::renderer) fn create_drop_image_from_webp(
 
     let (left_decoder, left_size) = parse_card_header(left_path, left_bytes)?;
     let (right_decoder, right_size) = parse_card_header(right_path, right_bytes)?;
-    let layout = DropLayout::for_sizes(left_size, right_size)?;
+    let layout = DropLayout::for_cards(left_size, right_size)?;
     let mut canvas = BufferGuard::acquire(layout.byte_len);
 
+    // reused buffers only zero the padding strips instead of memset ing the whole canvas
     if canvas.needs_padding_clear() {
         clear_padding_strips(canvas.as_mut_slice(), left_size, right_size, &layout);
     }
@@ -228,62 +231,13 @@ pub(in crate::renderer) fn create_drop_image_from_webp(
     )?;
 
     let canvas_time = start_canvas.elapsed();
-    finish_drop_image(
-        &mut canvas,
-        &layout,
-        left_size,
-        right_size,
-        left_card_print,
-        right_card_print,
-        cancel,
-        canvas_time,
-    )
-}
+    let start_print = Instant::now();
 
-pub(in crate::renderer) fn create_drop_image(
-    left_card: &RawCardImage,
-    right_card: &RawCardImage,
-    left_card_print: PrintNumber,
-    right_card_print: PrintNumber,
-    cancel: CancelFlag,
-) -> Result<Vec<u8>> {
-    let start_canvas = Instant::now();
-
-    let layout = DropLayout::for_cards(left_card, right_card)?;
-    let mut canvas = BufferGuard::acquire(layout.byte_len);
-    copy_cards(&mut canvas, left_card, right_card, &layout);
-
-    let canvas_time = start_canvas.elapsed();
-    finish_drop_image(
-        &mut canvas,
-        &layout,
-        left_card.size(),
-        right_card.size(),
-        left_card_print,
-        right_card_print,
-        cancel,
-        canvas_time,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn finish_drop_image(
-    canvas: &mut BufferGuard,
-    layout: &DropLayout,
-    left_size: Size,
-    right_size: Size,
-    left_card_print: PrintNumber,
-    right_card_print: PrintNumber,
-    cancel: CancelFlag,
-    canvas_time: std::time::Duration,
-) -> Result<Vec<u8>> {
     let mut left_print_buf = [0u8; 4];
     let left_print = format_print_number(left_card_print, &mut left_print_buf);
 
     let mut right_print_buf = [0u8; 4];
     let right_print = format_print_number(right_card_print, &mut right_print_buf);
-
-    let start_print = Instant::now();
 
     let left_print_width = measure_print_number(left_print);
     let right_print_width = measure_print_number(right_print);
@@ -318,7 +272,7 @@ fn finish_drop_image(
     let encode_time = start_encode.elapsed();
 
     tracing::debug!(
-        "spent: paste/decode={:.2}ms, font={:.2}ms, [encode={:.3}ms]",
+        "spent: decode={:.2}ms, font={:.2}ms, [encode={:.3}ms]",
         canvas_time.as_secs_f64() * 1000.0,
         print_time.as_secs_f64() * 1000.0,
         encode_time.as_secs_f64() * 1000.0
