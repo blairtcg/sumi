@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use canvas::{clear_transparent_label, create_drop_image};
+use canvas::create_drop_image;
 pub use cards::CardLoader;
 use encoder::CancelFlag;
 use print::init_font;
@@ -105,8 +105,7 @@ impl CardRenderer {
     pub fn new(cards_directory: impl AsRef<Path>) -> Result<Self> {
         let cores = cpu_cores();
         let queue_permits = cores.saturating_mul(QUEUE_MULTIPLIER).max(1);
-        let clear_mode = clear_transparent_label();
-        tracing::info!("sumi woke up with [{cores} cpu cores] (clear={clear_mode})");
+        tracing::info!("sumi woke up with [{cores} cpu cores]");
         init_font();
 
         Ok(Self {
