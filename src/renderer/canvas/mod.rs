@@ -110,12 +110,7 @@ fn parse_card_header<'a>(path: &Path, bytes: &'a [u8]) -> Result<(webpx::Decoder
     Ok((decoder, Size::new(width, height)))
 }
 
-fn clear_padding_strips(
-    buffer: &mut [u8],
-    left_size: Size,
-    right_size: Size,
-    layout: &DropLayout,
-) {
+fn clear_padding_strips(buffer: &mut [u8], left_size: Size, right_size: Size, layout: &DropLayout) {
     let total_row_bytes = (layout.width as usize) * 4;
     let left_start = (layout.left_x as usize) * 4;
     let left_end = left_start + (left_size.width as usize) * 4;
