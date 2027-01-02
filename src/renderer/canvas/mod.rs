@@ -3,7 +3,7 @@ mod pool;
 
 use std::time::Instant;
 
-use copy::copy_the_cards;
+use copy::copy_cards;
 use pool::BufferGuard;
 
 use crate::{
@@ -11,17 +11,29 @@ use crate::{
     renderer::{
         PrintNumber,
         encoder::{CancelFlag, encode_webp},
-        pixels::{Point, RawCardImage},
+        pixels::{CARD_HEIGHT, CARD_WIDTH, Point, RawCardImage},
         print::{TEXT_SIZE, draw_print_number, measure_print_number, ref_number_width},
     },
 };
 
 // layout offsets in pixels
-const TEXT_PADDING_FROM_EDGE: i32 = 190;
+const PRINT_RIGHT_MARGIN: i32 = 190;
 const PADDING_BETWEEN_CARDS: u32 = 20;
-const TEXT_PADDING_FROM_BOTTOM: i32 = 80;
+const PRINT_BOTTOM_MARGIN: i32 = 80;
 
 const MAX_CANVAS_DIMENSION: u32 = 4096;
+pub(in crate::renderer) const MAX_CARD_WIDTH: u32 =
+    (MAX_CANVAS_DIMENSION - PADDING_BETWEEN_CARDS * 3) / 2;
+pub(in crate::renderer) const MAX_CARD_HEIGHT: u32 =
+    MAX_CANVAS_DIMENSION - PADDING_BETWEEN_CARDS * 2;
+
+const _: () = {
+    assert!(MAX_CANVAS_DIMENSION <= i32::MAX.cast_unsigned());
+    assert!(MAX_CARD_WIDTH >= CARD_WIDTH);
+    assert!(MAX_CARD_HEIGHT >= CARD_HEIGHT);
+    assert!(PrintNumber::MIN >= 1);
+    assert!(PrintNumber::MAX <= 999);
+};
 
 struct DropLayout {
     width: u32,
@@ -91,7 +103,7 @@ pub(in crate::renderer) fn create_drop_image(
 
     // copy pixels from left and right card into buffer in a single pass.
     // reused buffers only zero the padding strips instead of memset ing the whole canvas.
-    copy_the_cards(&mut canvas, left_card, right_card, &layout);
+    copy_cards(&mut canvas, left_card, right_card, &layout);
 
     let mut left_print_buf = [0u8; 4];
     let left_print = format_print_number(left_card_print, &mut left_print_buf);
@@ -105,14 +117,14 @@ pub(in crate::renderer) fn create_drop_image(
     let left_print_width = measure_print_number(left_print);
     let right_print_width = measure_print_number(right_print);
 
-    let right_padding = TEXT_PADDING_FROM_EDGE - ref_number_width();
+    let right_padding = PRINT_RIGHT_MARGIN - ref_number_width();
 
     let left_print_x =
         (layout.left_x + left_card.size().width).cast_signed() - right_padding - left_print_width;
     let right_print_x = (layout.right_x + right_card.size().width).cast_signed()
         - right_padding
         - right_print_width;
-    let print_y = layout.height.cast_signed() - TEXT_SIZE as i32 - TEXT_PADDING_FROM_BOTTOM;
+    let print_y = layout.height.cast_signed() - TEXT_SIZE as i32 - PRINT_BOTTOM_MARGIN;
 
     draw_print_number(
         layout.width,
