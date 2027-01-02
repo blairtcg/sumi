@@ -13,7 +13,7 @@ struct GlyphPixel {
     inv_a: u8,
 }
 
-struct Letter {
+struct PrintChar {
     width: u16,
     height: u16,
     advance_width: i16,
@@ -24,18 +24,24 @@ struct Letter {
     white_pass: Box<[GlyphPixel]>,
 }
 
-struct LetterSet {
-    hash: Letter,
-    digits: [Letter; 10],
+struct PrintFont {
+    hash: PrintChar,
+    digits: [PrintChar; 10],
     ref_width: i32,
 }
 
-/*
-=============
-LETTERS
-=============
-*/
-static LETTERS: LazyLock<LetterSet> = LazyLock::new(|| {
+impl PrintFont {
+    #[inline]
+    fn get(&self, b: u8) -> Option<&PrintChar> {
+        match b {
+            b'#' => Some(&self.hash),
+            b'0'..=b'9' => Some(&self.digits[(b - b'0') as usize]),
+            _ => None,
+        }
+    }
+}
+
+static PRINT_FONT: LazyLock<PrintFont> = LazyLock::new(|| {
     const AMBIENT_SHADOW_ALPHA: u32 = 90;
     const CONTACT_SHADOW_ALPHA: u32 = 190;
 
@@ -46,7 +52,7 @@ static LETTERS: LazyLock<LetterSet> = LazyLock::new(|| {
     let metrics = font.horizontal_line_metrics(TEXT_SIZE).expect("font should have line metrics");
     let ascent = metrics.ascent;
 
-    let render_char = |c: char| -> Letter {
+    let render_char = |c: char| -> PrintChar {
         let (glyph_metrics, coverage) = font.rasterize(c, TEXT_SIZE);
 
         let mut ambient_shadow_pass = Vec::with_capacity(coverage.len());
@@ -63,7 +69,7 @@ static LETTERS: LazyLock<LetterSet> = LazyLock::new(|| {
             contact_shadow_pass.push(GlyphPixel { fg_a: contact_a, inv_a: 255 - contact_a });
         }
 
-        Letter {
+        PrintChar {
             width: glyph_metrics.width as u16,
             height: glyph_metrics.height as u16,
             advance_width: glyph_metrics.advance_width.round() as i16,
@@ -81,26 +87,16 @@ static LETTERS: LazyLock<LetterSet> = LazyLock::new(|| {
     // calculate the width of "#00" to use as a reference for spacing.
     let ref_width = i32::from(hash.advance_width) + i32::from(digits[0].advance_width) * 2;
 
-    LetterSet { hash, digits, ref_width }
+    PrintFont { hash, digits, ref_width }
 });
 
-/*
-=============
-init_font
-=============
-*/
 pub(super) fn init_font() {
-    LazyLock::force(&LETTERS);
+    LazyLock::force(&PRINT_FONT);
 }
 
-/*
-=============
-ref_number_width
-=============
-*/
 #[inline]
 pub(super) fn ref_number_width() -> i32 {
-    LETTERS.ref_width
+    PRINT_FONT.ref_width
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -110,11 +106,6 @@ enum PassKind {
     Foreground,
 }
 
-/*
-=============
-draw_print_number
-=============
-*/
 pub(super) fn draw_print_number(
     canvas_width: u32,
     canvas_height: u32,
@@ -157,25 +148,24 @@ struct ClippedGlyph {
 #[allow(clippy::cast_sign_loss)]
 #[inline]
 fn clip_glyph(
-    letter: &Letter,
+    ch: &PrintChar,
     pos: Point,
     canvas_width: i32,
     canvas_height: i32,
 ) -> Option<ClippedGlyph> {
-    let letter_width = i32::from(letter.width);
-    let letter_height = i32::from(letter.height);
-    let draw_x = pos.x + i32::from(letter.offset_x);
-    let draw_y = pos.y + i32::from(letter.offset_y);
+    let ch_width = i32::from(ch.width);
+    let ch_height = i32::from(ch.height);
+    let draw_x = pos.x + i32::from(ch.offset_x);
+    let draw_y = pos.y + i32::from(ch.offset_y);
 
-    // clip the drawing area if it goes outside the canvas boundaries.
     let y_start = (-draw_y).max(0);
-    let y_end = (canvas_height - draw_y).min(letter_height);
+    let y_end = (canvas_height - draw_y).min(ch_height);
     if y_start >= y_end {
         return None;
     }
 
     let x_start = (-draw_x).max(0);
-    let x_end = (canvas_width - draw_x).min(letter_width);
+    let x_end = (canvas_width - draw_x).min(ch_width);
     if x_start >= x_end {
         return None;
     }
@@ -188,15 +178,6 @@ fn clip_glyph(
         draw_x,
         draw_y,
     })
-}
-
-#[inline]
-fn lookup_letter(b: u8) -> Option<&'static Letter> {
-    match b {
-        b'#' => Some(&LETTERS.hash),
-        b'0'..=b'9' => Some(&LETTERS.digits[(b - b'0') as usize]),
-        _ => None,
-    }
 }
 
 // llvm turns constant / 255 into a multiply shift
@@ -271,11 +252,6 @@ fn draw_glyph_rows<const IS_FOREGROUND: bool>(
     }
 }
 
-/*
-=============
-draw_pass
-=============
-*/
 fn draw_pass(
     canvas_width: u32,
     canvas_height: u32,
@@ -290,41 +266,37 @@ fn draw_pass(
     let canvas_row_bytes = (canvas_width as usize) * 4;
 
     for &byte in print_number {
-        let Some(letter) = lookup_letter(byte) else {
+        let Some(ch) = PRINT_FONT.get(byte) else {
             continue;
         };
 
-        let Some(clip) = clip_glyph(letter, pos, canvas_width_i32, canvas_height_i32) else {
-            pos.x += i32::from(letter.advance_width);
+        let Some(clip) = clip_glyph(ch, pos, canvas_width_i32, canvas_height_i32) else {
+            pos.x += i32::from(ch.advance_width);
             continue;
         };
 
-        let letter_w = usize::from(letter.width);
+        let ch_w = usize::from(ch.width);
         match pass_kind {
             PassKind::AmbientShadow => draw_glyph_rows::<false>(
                 canvas_buf,
                 canvas_row_bytes,
-                &letter.ambient_shadow_pass,
-                letter_w,
+                &ch.ambient_shadow_pass,
+                ch_w,
                 &clip,
             ),
             PassKind::ContactShadow => draw_glyph_rows::<false>(
                 canvas_buf,
                 canvas_row_bytes,
-                &letter.contact_shadow_pass,
-                letter_w,
+                &ch.contact_shadow_pass,
+                ch_w,
                 &clip,
             ),
-            PassKind::Foreground => draw_glyph_rows::<true>(
-                canvas_buf,
-                canvas_row_bytes,
-                &letter.white_pass,
-                letter_w,
-                &clip,
-            ),
+            PassKind::Foreground => {
+                draw_glyph_rows::<true>(canvas_buf, canvas_row_bytes, &ch.white_pass, ch_w, &clip)
+            }
         }
 
-        pos.x += i32::from(letter.advance_width);
+        pos.x += i32::from(ch.advance_width);
     }
 }
 
@@ -340,7 +312,7 @@ pub(super) fn measure_print_number(print_number: &[u8]) -> i32 {
     print_number
         .iter()
         .copied()
-        .filter_map(lookup_letter)
-        .map(|letter| i32::from(letter.advance_width))
+        .filter_map(|b| PRINT_FONT.get(b))
+        .map(|ch| i32::from(ch.advance_width))
         .sum()
 }
