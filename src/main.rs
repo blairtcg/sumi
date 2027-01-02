@@ -43,13 +43,15 @@ async fn main() {
 
     let default_filter =
         || Targets::new().with_default(LevelFilter::WARN).with_target("sumi", LevelFilter::INFO);
-    let filter = match env::var("RUST_LOG") {
-        Ok(raw) => raw.parse::<Targets>().unwrap_or_else(|e| {
-            eprintln!("warn: invalid RUST_LOG '{raw}' ({e}, using default filter");
-            default_filter()
-        }),
-        Err(_) => default_filter(),
-    };
+    let filter = env::var("RUST_LOG").map_or_else(
+        |_| default_filter(),
+        |raw| {
+            raw.parse::<Targets>().unwrap_or_else(|e| {
+                eprintln!("warn: invalid RUST_LOG '{raw}' ({e}), using default filter");
+                default_filter()
+            })
+        },
+    );
 
     tracing_subscriber::registry()
         .with(filter)
