@@ -15,6 +15,11 @@ use crate::{
     renderer::pixels::RawCardImage,
 };
 
+pub(super) struct CardFile {
+    pub(super) path: Arc<Path>,
+    pub(super) bytes: Vec<u8>,
+}
+
 pub struct CardLoader {
     file_index: HashMap<Arc<str>, Arc<Path>>,
     decode_semaphore: Arc<Semaphore>,
@@ -60,16 +65,20 @@ impl CardLoader {
         let _permits = self.decode_semaphore.acquire_many(self.decode_permits as u32).await;
     }
 
-    pub async fn get(&self, name: &str) -> Result<RawCardImage> {
+    pub(super) async fn read_file(&self, name: &str) -> Result<CardFile> {
         let path = self
             .file_index
             .get(name)
             .map(Arc::clone)
             .ok_or_else(|| Error::CardNotFound(name.to_string()))?;
 
-        // read from disk before taking a decode slot so I/O never blocks WebP decoding
-        let file_bytes = read_card_webp(&path).await?;
-        self.decode_with_limit(path, file_bytes).await
+        let bytes = read_card_webp(&path).await?;
+        Ok(CardFile { path, bytes })
+    }
+
+    pub async fn get(&self, name: &str) -> Result<RawCardImage> {
+        let file = self.read_file(name).await?;
+        self.decode_with_limit(file.path, file.bytes).await
     }
 
     async fn decode_with_limit(
