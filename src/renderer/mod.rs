@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use canvas::create_drop_image;
+use canvas::{create_drop_image, create_drop_image_from_webp};
 pub use cards::CardLoader;
 use encoder::CancelFlag;
 use print::init_font;
@@ -99,13 +99,18 @@ pub struct CardRenderer {
     cpu_semaphore: Arc<Semaphore>,
     queue_semaphore: Arc<Semaphore>,
     total_permits: usize,
+    direct_decode: bool,
 }
 
 impl CardRenderer {
     pub fn new(cards_directory: impl AsRef<Path>) -> Result<Self> {
         let cores = cpu_cores();
         let queue_permits = cores.saturating_mul(QUEUE_MULTIPLIER).max(1);
-        tracing::info!("sumi woke up with [{cores} cpu cores]");
+        let direct_decode = std::env::var("DECODE_INTO").is_ok_and(|v| v == "1");
+        tracing::info!(
+            "sumi woke up with [{cores} cpu cores] (decode={})",
+            if direct_decode { "direct" } else { "old" }
+        );
         init_font();
 
         Ok(Self {
@@ -115,6 +120,7 @@ impl CardRenderer {
             cpu_semaphore: Arc::new(Semaphore::new(cores)),
             queue_semaphore: Arc::new(Semaphore::new(queue_permits)),
             total_permits: cores,
+            direct_decode,
         })
     }
 
@@ -142,15 +148,56 @@ impl CardRenderer {
 
         let deadline = TokioInstant::now() + RENDER_TIMEOUT;
 
-        // load/decode cards before getting a CPU render permit so cold disk I/O
-        // does not hold render slots idle and starve hot cache requests.
-        let decode_start = Instant::now();
+        if self.direct_decode {
+            let (left_file, right_file) = timeout_at(deadline, async {
+                try_join!(
+                    self.card_loader.read_file(left_card_name),
+                    self.card_loader.read_file(right_card_name)
+                )
+            })
+            .await
+            .map_err(|_| Error::Timeout)??;
+
+            let permit = timeout_at(deadline, self.cpu_semaphore.clone().acquire_owned())
+                .await
+                .map_err(|_| Error::Timeout)?
+                .map_err(|_| Error::Internal("cpu semaphore died".to_string()))?;
+
+            if deadline.saturating_duration_since(TokioInstant::now()) < MIN_ENCODE_BUDGET {
+                return Err(Error::Timeout);
+            }
+
+            let cancel_flag = CancelFlag::new();
+            let cancel_guard = CancelOnDrop::new(cancel_flag.clone());
+
+            let result = timeout_at(
+                deadline,
+                task::spawn_blocking(move || {
+                    let _permit = permit;
+                    create_drop_image_from_webp(
+                        &left_file.path,
+                        &left_file.bytes,
+                        &right_file.path,
+                        &right_file.bytes,
+                        left_print_number,
+                        right_print_number,
+                        cancel_flag,
+                    )
+                }),
+            )
+            .await
+            .map_err(|_| Error::Timeout)?
+            .map_err(|e| Error::Internal(format!("task failed: {e}")))?;
+
+            cancel_guard.disarm();
+            return result;
+        }
+
         let (left_card, right_card) = timeout_at(deadline, async {
             try_join!(self.card_loader.get(left_card_name), self.card_loader.get(right_card_name))
         })
         .await
         .map_err(|_| Error::Timeout)??;
-        tracing::debug!("decode={:.2}ms", decode_start.elapsed().as_secs_f64() * 1000.0);
 
         let permit = timeout_at(deadline, self.cpu_semaphore.clone().acquire_owned())
             .await
@@ -168,8 +215,6 @@ impl CardRenderer {
         let result = timeout_at(
             deadline,
             task::spawn_blocking(move || {
-                // keep permit inside spawn_blocking, dropping the JoinHandle on timeout
-                // does not cancel the running thread so this prevents oversubscribing CPU.
                 let _permit = permit;
                 create_drop_image(
                     &left_card,
