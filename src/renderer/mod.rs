@@ -14,7 +14,7 @@ use std::{
 
 use canvas::create_drop_image;
 pub use cards::CardLoader;
-use encoder::CancelFlag;
+use encoder::{CancelFlag, use_yuv_encode};
 use print::init_font;
 use tokio::{
     sync::Semaphore,
@@ -105,7 +105,8 @@ impl CardRenderer {
     pub fn new(cards_directory: impl AsRef<Path>) -> Result<Self> {
         let cores = cpu_cores();
         let queue_permits = cores.saturating_mul(QUEUE_MULTIPLIER).max(1);
-        tracing::info!("sumi woke up with [{cores} cpu cores]");
+        let encode_mode = if use_yuv_encode() { "yuv" } else { "argb" };
+        tracing::info!("sumi woke up with [{cores} cpu cores] (encode={encode_mode})");
         init_font();
 
         Ok(Self {
