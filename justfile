@@ -39,7 +39,7 @@ kill:
 
 [unix]
 kill:
-    pkill -f sumi || true
+    pkill -x sumi || true
 
 [windows]
 list:
